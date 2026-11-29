@@ -585,6 +585,120 @@ SOL_API sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *
                                          sol_image_format_t fmt);
 #endif
 
+/* ============================================================================
+ * Phase 5.1 & 5.2: Unicode, UTF-8 / UTF-16 & Bitmap / Console Fonts
+ * ============================================================================ */
+
+#define SOL_UNICODE_REPLACEMENT 0xFFFDu
+
+/* UTF-8 / UTF-16 / Codepoint Helpers (sol_utf8.c) */
+SOL_API bool sol_utf8_next(const char **cursor, const char *end, uint32_t *out_cp);
+SOL_API size_t sol_utf8_encode(uint32_t cp, char out_buf[4]);
+SOL_API size_t sol_utf8_strlen(const char *str, size_t byte_len);
+
+SOL_API size_t sol_utf16_to_utf8(const uint16_t *src, size_t src_len, char *dst, size_t dst_cap);
+SOL_API size_t sol_utf8_to_utf16(const char *src, size_t src_bytes, uint16_t *dst, size_t dst_cap);
+
+SOL_API bool sol_cp_is_ascii(uint32_t cp);
+SOL_API bool sol_cp_is_space(uint32_t cp);
+SOL_API bool sol_cp_is_breakable(uint32_t cp);
+SOL_API bool sol_cp_is_zero_width(uint32_t cp);
+SOL_API bool sol_cp_is_wide(uint32_t cp);
+
+/* Unified Font & Bitmap/Console Font Loaders (sol_font.c) */
+typedef enum sol_font_kind {
+    SOL_FONT_NONE = 0,
+    SOL_FONT_BITMAP,
+    SOL_FONT_PSF,
+    SOL_FONT_HEX,
+    SOL_FONT_BDF,
+    SOL_FONT_TTF
+} sol_font_kind_t;
+
+typedef struct sol_font_map_entry {
+    uint32_t codepoint;
+    uint32_t glyph_index;
+} sol_font_map_entry_t;
+
+typedef struct sol_glyph_bitmap {
+    int32_t width;
+    int32_t height;
+    int32_t bearing_x;
+    int32_t bearing_y;
+    int32_t advance;
+    int32_t pitch;
+    const uint8_t *pixels; /* 8-bit alpha coverage or 1bpp packed depending on is_1bpp */
+    bool is_1bpp;
+    bool lsb_first;
+} sol_glyph_bitmap_t;
+
+typedef struct sol_font {
+    sol_font_kind_t kind;
+    int32_t pixel_height;
+    int32_t ascent;
+    int32_t descent;
+    int32_t line_gap;
+
+    /* Fixed/Bitmap/PSF/HEX/BDF backing data */
+    int32_t cell_w;
+    int32_t cell_h;
+    int32_t bytes_per_row;
+    int32_t glyph_bytes;
+    uint32_t first_cp;
+    uint32_t glyph_count;
+    bool lsb_first;
+
+    const uint8_t *glyph_data;
+    uint8_t *owned_glyph_data;
+    sol_font_map_entry_t *unicode_map;
+    size_t unicode_map_count;
+
+    /* Optional per-glyph metrics for variable-width BDF/HEX fonts */
+    int16_t *glyph_advances;
+    int16_t *glyph_widths;
+    int16_t *glyph_heights;
+    int16_t *glyph_xoff;
+    int16_t *glyph_yoff;
+    uint32_t *glyph_offsets;
+
+    /* Opaque TTF/OTF engine handle (Phase 5.3) */
+    void *ttf_state;
+
+    bool owns_memory;
+    struct sol_font *fallback;
+} sol_font_t;
+
+SOL_API void sol_font_destroy(sol_font_t *font);
+SOL_API void sol_font_set_fallback(sol_font_t *font, sol_font_t *fallback);
+
+/* Register caller-owned raw 8x8 / 8x16 / WxH 1bpp font table (zero allocations) */
+SOL_API sol_status_t sol_font_init_bitmap(sol_font_t *font, const uint8_t *glyph_table,
+                                          int32_t width, int32_t height, uint32_t first_cp,
+                                          uint32_t glyph_count, bool lsb_first);
+
+/* Loaders from memory (arena != NULL for freestanding/zero-heap, or NULL for SOL_MALLOC) */
+SOL_API sol_status_t sol_font_load_psf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_hex_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_bdf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           sol_arena_t *arena);
+
+/* Low-level glyph lookup & scaled bitmap stamp */
+SOL_API bool sol_font_lookup_glyph(const sol_font_t *font, uint32_t codepoint,
+                                   sol_glyph_bitmap_t *out_glyph, const sol_font_t **out_font);
+SOL_API void sol_draw_glyph_bitmap(sol_surface_t *surf, int32_t x, int32_t y,
+                                   const sol_glyph_bitmap_t *glyph, int32_t scale,
+                                   sol_color_t color);
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+SOL_API sol_status_t sol_font_load_psf_file(sol_font_t *font, const char *path, sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_hex_file(sol_font_t *font, const char *path, sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_bdf_file(sol_font_t *font, const char *path, sol_arena_t *arena);
+#endif
+
+
+
 #ifdef __cplusplus
 }
 #endif
