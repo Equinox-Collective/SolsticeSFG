@@ -697,6 +697,19 @@ SOL_API sol_status_t sol_font_load_hex_file(sol_font_t *font, const char *path, 
 SOL_API sol_status_t sol_font_load_bdf_file(sol_font_t *font, const char *path, sol_arena_t *arena);
 #endif
 
+/* Vector Font Engine (.ttf / .otf — pure C99, zero FreeType) */
+SOL_API sol_status_t sol_font_load_ttf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           int32_t default_px_height, sol_arena_t *arena);
+SOL_API sol_status_t sol_font_set_size(sol_font_t *font, int32_t px_height);
+SOL_API int32_t sol_font_get_kerning(const sol_font_t *font, uint32_t cp_left, uint32_t cp_right,
+                                     int32_t px_height);
+SOL_API bool sol_font_lookup_glyph_sized(sol_font_t *font, uint32_t codepoint, int32_t px_height,
+                                         sol_glyph_bitmap_t *out_glyph, const sol_font_t **out_font);
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+SOL_API sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path,
+                                            int32_t default_px_height, sol_arena_t *arena);
+#endif
 
 
 #ifdef __cplusplus

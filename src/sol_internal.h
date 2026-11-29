@@ -211,4 +211,11 @@ uint32_t *sol__img_alloc_pixels(sol_image_t *img, int32_t w, int32_t h, sol_aren
 void *sol__tmp_alloc(size_t size, sol_arena_t *arena);
 void sol__tmp_free(void *ptr, const sol_arena_t *arena);
 
+void sol__ttf_destroy(sol_font_t *font);
+sol_status_t sol__ttf_set_size(sol_font_t *font, int32_t px_height);
+int32_t sol__ttf_get_kerning(const sol_font_t *font, uint32_t cp_left, uint32_t cp_right,
+                             int32_t px_height);
+bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_height,
+                           sol_glyph_bitmap_t *out_glyph);
+
 #endif /* SOL_INTERNAL_H */

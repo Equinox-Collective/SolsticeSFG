@@ -122,33 +122,33 @@ Status legend:
 > *Goal: Complete once-and-for-all text stack covering terminal/OS boot fonts, Linux console fonts, and full vector TrueType/OpenType typography with rich styling and full Unicode.*
 
 ### 5.1 Unicode, UTF-8 & Wide-Character Core (`sol_utf8.c`)
-- [ ] Strict **UTF-8 decoder** (`sol_utf8_next`): 1-to-4 byte decoding into `uint32_t` codepoints, rejecting overlong encodings, surrogate halves (`U+D800..U+DFFF`), and values `> U+10FFFF` (emitting `U+FFFD` replacement character safely)
-- [ ] **UTF-8 encoder** (`sol_utf8_encode`) & codepoint counting (`sol_utf8_strlen`)
-- [ ] **UTF-16 / Wide-character (`uint16_t` / `wchar_t`) converters** (`sol_utf16_to_utf8`, `sol_utf8_to_utf16`) for seamless Windows Win32 API interoperability
-- [ ] **Codepoint classification helpers:** ASCII, whitespace, breaking spaces, newline (`\n`, `\r\n`), tab expansion, zero-width/combining awareness, basic CJK wide-glyph advance handling
+- [x] Strict **UTF-8 decoder** (`sol_utf8_next`): 1-to-4 byte decoding into `uint32_t` codepoints, rejecting overlong encodings, surrogate halves (`U+D800..U+DFFF`), and values `> U+10FFFF` (emitting `U+FFFD` replacement character safely)
+- [x] **UTF-8 encoder** (`sol_utf8_encode`) & codepoint counting (`sol_utf8_strlen`)
+- [x] **UTF-16 / Wide-character (`uint16_t` / `wchar_t`) converters** (`sol_utf16_to_utf8`, `sol_utf8_to_utf16`) for seamless Windows Win32 API interoperability
+- [x] **Codepoint classification helpers:** ASCII, whitespace, breaking spaces, newline (`\n`, `\r\n`), tab expansion, zero-width/combining awareness, basic CJK wide-glyph advance handling
 
 ### 5.2 Bitmap & Console Fonts (`sol_font_bitmap.c`, `sol_psf.c`)
-- [ ] **External/User-provided 8x8 & 8x16 bitmap font interface** (`sol_bitmap_font_t`): clean struct & registration hook so the caller/repo drops in raw glyph arrays without bloating core source files
-- [ ] **BDF / HEX bitmap font parser** (optional simple text-based bitmap font loader for crisp pixel UI/CJK fallback fonts)
-- [ ] **PC Screen Font (`.psf1` & `.psf2`) full parser** (`sol_psf_load_mem`):
+- [x] **External/User-provided 8x8 & 8x16 bitmap font interface** (`sol_bitmap_font_t`): clean struct & registration hook so the caller/repo drops in raw glyph arrays without bloating core source files
+- [x] **BDF / HEX bitmap font parser** (optional simple text-based bitmap font loader for crisp pixel UI/CJK fallback fonts)
+- [x] **PC Screen Font (`.psf1` & `.psf2`) full parser** (`sol_psf_load_mem`):
   - Magic validation (`0x36 0x04` for PSF1, `0x72 0xB5 0x4A 0x86` for PSF2)
   - Arbitrary glyph width/height (8x16, 12x24, 16x32, etc.)
   - Full PSF Unicode translation table parsing (`0xFFFF` / `0xFE` multi-codepoint sequences -> glyph index hash/sorted lookup table) — native Linux & EquantOS console font support!
 
 ### 5.3 Pure C99 TrueType & OpenType Vector Font Engine (`.ttf` / `.otf`) (`sol_ttf.c`)
-- [ ] Safe big-endian binary cursor reader (bounds-checked on every read — zero out-of-bounds crashes on corrupt fonts)
-- [ ] Font container & table directory parser (`head`, `hhea`, `maxp`, `hmtx`, `loca`, `glyf`, `cmap`, `kern`, `name`, `OS/2`, `CFF `)
-- [ ] `cmap` subtable support: Format 0 (byte encoding), Format 4 (BMP Unicode), Format 6, Format 12 (full Unicode including Emoji/CJK/math symbols `> U+FFFF`!)
-- [ ] `glyf` outline loader: simple glyphs + recursive compound/composite glyphs (with transform matrices & component offsets, depth-limited against cyclic loops!)
-- [ ] `CFF` (Compact Font Format) Type 2 charstring parser for `.otf` cubic Bezier outlines
-- [ ] **Rasterizer:**
+- [x] Safe big-endian binary cursor reader (bounds-checked on every read — zero out-of-bounds crashes on corrupt fonts)
+- [x] Font container & table directory parser (`head`, `hhea`, `maxp`, `hmtx`, `loca`, `glyf`, `cmap`, `kern`, `name`, `OS/2`, `CFF `)
+- [x] `cmap` subtable support: Format 0 (byte encoding), Format 4 (BMP Unicode), Format 6, Format 12 (full Unicode including Emoji/CJK/math symbols `> U+FFFF`!)
+- [x] `glyf` outline loader: simple glyphs + recursive compound/composite glyphs (with transform matrices & component offsets, depth-limited against cyclic loops!)
+- [x] `CFF` (Compact Font Format) Type 2 charstring parser for `.otf` cubic Bezier outlines
+- [x] **Rasterizer:**
   - Fractional scale factor (`pixel_height` -> `unitsPerEm` scaling) for **any arbitrary font size** (6px to 500px+)
   - Analytical scanline coverage / signed-edge anti-aliased rasterizer (sharp at small sizes, smooth at large sizes, optional 3x1 LCD subpixel RGB/BGR rendering!)
   - Horizontal metrics (`advance_width`, `left_side_bearing`) + `kern` pair kerning lookup
-- [ ] **Glyph Atlas Cache (`sol_font_atlas_t`):**
+- [x] **Glyph Atlas Cache (`sol_font_atlas_t`):**
   - Dynamic or arena-backed LRU glyph cache (`codepoint + pixel_size + style_flags -> atlas_rect`)
   - Rasterizes each glyph once, then blits via fast alpha-tinted `sol_blit_a8`!
-- [ ] **Font Fallback Chain:** attach fallback fonts (e.g., UI Sans `.ttf` -> Symbols `.ttf` -> CJK `.ttf` -> `.psf2` -> 8x16 missing-box fallback) so mixed English/Cyrillic/Japanese/Symbols render seamlessly in one string!
+- [x] **Font Fallback Chain:** attach fallback fonts (e.g., UI Sans `.ttf` -> Symbols `.ttf` -> CJK `.ttf` -> `.psf2` -> 8x16 missing-box fallback) so mixed English/Cyrillic/Japanese/Symbols render seamlessly in one string!
 
 ### 5.4 Rich Text Rendering, Effects & Layout (`sol_text.c`)
 - [ ] **Arbitrary scaling** (integer pixel-crisp scaling for bitmap/PSF fonts + true vector scaling for TTF/OTF)

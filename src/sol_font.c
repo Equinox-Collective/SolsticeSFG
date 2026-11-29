@@ -75,6 +75,9 @@ void sol_font_destroy(sol_font_t *font) {
     if (font == NULL) {
         return;
     }
+    if (font->kind == SOL_FONT_TTF && font->ttf_state != NULL) {
+        sol__ttf_destroy(font);
+    }
     if (font->owns_memory) {
         if (font->owned_glyph_data != NULL) {
             SOL_FREE(font->owned_glyph_data);
@@ -781,6 +784,10 @@ SOL_PRIVATE bool sol__lookup_in_single(const sol_font_t *font, uint32_t cp,
         return true;
     }
 
+    if (font->kind == SOL_FONT_TTF && font->ttf_state != NULL) {
+        return sol__ttf_lookup_glyph(font->ttf_state, cp, font->pixel_height, out);
+    }
+
     return false;
 }
 
@@ -795,6 +802,35 @@ bool sol_font_lookup_glyph(const sol_font_t *font, uint32_t codepoint,
 
     while (cur != NULL && depth < 8) {
         if (sol__lookup_in_single(cur, codepoint, out_glyph)) {
+            if (out_font != NULL) {
+                *out_font = cur;
+            }
+            return true;
+        }
+        cur = cur->fallback;
+        depth++;
+    }
+    return false;
+}
+
+bool sol_font_lookup_glyph_sized(sol_font_t *font, uint32_t codepoint, int32_t px_height,
+                                 sol_glyph_bitmap_t *out_glyph, const sol_font_t **out_font) {
+    sol_font_t *cur = font;
+    int depth = 0;
+
+    if (font == NULL || out_glyph == NULL) {
+        return false;
+    }
+
+    while (cur != NULL && depth < 8) {
+        if (cur->kind == SOL_FONT_TTF && cur->ttf_state != NULL) {
+            if (sol__ttf_lookup_glyph(cur->ttf_state, codepoint, px_height, out_glyph)) {
+                if (out_font != NULL) {
+                    *out_font = cur;
+                }
+                return true;
+            }
+        } else if (sol__lookup_in_single(cur, codepoint, out_glyph)) {
             if (out_font != NULL) {
                 *out_font = cur;
             }
@@ -930,4 +966,18 @@ sol_status_t sol_font_load_bdf_file(sol_font_t *font, const char *path, sol_aren
     SOL_FREE(buf);
     return st;
 }
+
+sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path, int32_t default_px_height,
+                                    sol_arena_t *arena) {
+    uint8_t *buf = NULL;
+    size_t sz = 0u;
+    sol_status_t st = sol__read_entire_file(path, &buf, &sz);
+    if (st != SOL_OK) {
+        return st;
+    }
+    st = sol_font_load_ttf_mem(font, buf, sz, default_px_height, arena);
+    SOL_FREE(buf);
+    return st;
+}
+
 #endif
