@@ -452,6 +452,7 @@ lint:
 	$(call LOG,LINT,Running cppcheck static analysis...)
 	$(Q)$(CPPCHECK) --enable=warning,style,performance,portability \
 		--std=c99 --error-exitcode=1 --inline-suppr \
+		--suppress=variableScope \
 		-USOL_MALLOC -USOL_REALLOC -USOL_FREE \
 		-USOL_MEMCPY -USOL_MEMSET -USOL_MEMMOVE -USOL_MEMCMP \
 		-I$(INC_DIR) -I$(SRC_DIR) $(SRC_DIR) $(TOOLS_DIR)

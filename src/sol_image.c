@@ -1,13 +1,10 @@
+#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
+    #define _CRT_SECURE_NO_WARNINGS
+#endif
+
 #include "sol_internal.h"
 
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
-    #include <stdio.h>
-#endif
-
-#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
-    #if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
-        #define _CRT_SECURE_NO_WARNINGS
-    #endif
     #include <stdio.h>
 #endif
 
@@ -747,8 +744,6 @@ sol_status_t sol_image_encode_tga(const sol_surface_t *surf, uint8_t *out_buf, s
                                   size_t *out_written) {
     size_t px_bytes;
     size_t total;
-    int32_t y;
-    int32_t x;
 
     if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 0) {
         return SOL_ERR_INVALID_ARG;
@@ -777,6 +772,8 @@ sol_status_t sol_image_encode_tga(const sol_surface_t *surf, uint8_t *out_buf, s
 
     {
         size_t pos = 18u;
+        int32_t y;
+        int32_t x;
         for (y = 0; y < surf->height; ++y) {
             const uint32_t *row = surf->pixels + (size_t)y * (size_t)surf->stride;
             for (x = 0; x < surf->width; ++x) {
@@ -903,12 +900,6 @@ sol_status_t sol_image_encode_qoi(const sol_surface_t *surf, uint8_t *out_buf, s
                                   size_t *out_written) {
     size_t max_bytes;
     uint32_t index[64];
-    uint8_t pr = 0u;
-    uint8_t pg = 0u;
-    uint8_t pb = 0u;
-    uint8_t pa = 255u;
-    size_t run = 0u;
-    size_t pos = 14u;
 
     if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 0) {
         return SOL_ERR_INVALID_ARG;
@@ -941,6 +932,12 @@ sol_status_t sol_image_encode_qoi(const sol_surface_t *surf, uint8_t *out_buf, s
 
     {
         int32_t y;
+        uint8_t pr = 0u;
+        uint8_t pg = 0u;
+        uint8_t pb = 0u;
+        uint8_t pa = 255u;
+        size_t run = 0u;
+        size_t pos = 14u;
         for (y = 0; y < surf->height; ++y) {
             const uint32_t *row = surf->pixels + (size_t)y * (size_t)surf->stride;
             int32_t x;

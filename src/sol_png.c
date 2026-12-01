@@ -906,9 +906,6 @@ sol_status_t sol_image_encode_png(const sol_surface_t *surf, uint8_t *out_buf, s
     {
         size_t idat_start = pos;
         size_t stream_pos;
-        size_t raw_emitted = 0u;
-        size_t block_rem = 0u;
-        int32_t y;
 
         sol__png_wbe32(out_buf + pos, (uint32_t)idat_payload_len);
         out_buf[pos + 4u] = 'I';
@@ -924,6 +921,9 @@ sol_status_t sol_image_encode_png(const sol_surface_t *surf, uint8_t *out_buf, s
         {
             uint32_t s1 = 1u;
             uint32_t s2 = 0u;
+            size_t raw_emitted = 0u;
+            size_t block_rem = 0u;
+            int32_t y;
 
             for (y = 0; y < surf->height; ++y) {
                 const uint32_t *s_row = surf->pixels + (size_t)y * (size_t)surf->stride;

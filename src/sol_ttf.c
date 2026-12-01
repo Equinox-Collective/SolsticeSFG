@@ -786,10 +786,10 @@ SOL_PRIVATE bool sol__ttf_load_glyf(sol__ttf_state_t *st, uint16_t gid, int32_t 
             return false;
         }
         last_pt = sol__ttf_u16(g + pos + (size_t)(nc - 1u) * 2u);
-        n_pts = (uint16_t)(last_pt + 1u);
-        if (n_pts == 0u || n_pts > 512u) {
+        if (last_pt >= 512u) {
             return false;
         }
+        n_pts = (uint16_t)(last_pt + 1u);
         pos += (size_t)nc * 2u;
         instr_len = sol__ttf_u16(g + pos);
         pos += 2u;
@@ -1814,10 +1814,10 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
 
         /* 4. Compute exact pixel bounding box */
         {
-            int32_t min_x = INT32_MAX;
-            int32_t min_y = INT32_MAX;
-            int32_t max_x = INT32_MIN;
-            int32_t max_y = INT32_MIN;
+            int64_t min_x = st->edges[0].x0_fp8;
+            int64_t min_y = st->edges[0].y0_fp8;
+            int64_t max_x = min_x;
+            int64_t max_y = min_y;
             size_t e;
             int32_t bx;
             int32_t by;
@@ -1825,20 +1825,24 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
             int32_t bh;
 
             for (e = 0u; e < st->edge_count; ++e) {
-                int32_t x0 = st->edges[e].x0_fp8;
-                int32_t y0 = st->edges[e].y0_fp8;
-                int32_t x1 = st->edges[e].x1_fp8;
-                int32_t y1 = st->edges[e].y1_fp8;
+                int64_t x0 = st->edges[e].x0_fp8;
+                int64_t y0 = st->edges[e].y0_fp8;
+                int64_t x1 = st->edges[e].x1_fp8;
+                int64_t y1 = st->edges[e].y1_fp8;
                 min_x = SOL_MIN(min_x, SOL_MIN(x0, x1));
                 min_y = SOL_MIN(min_y, SOL_MIN(y0, y1));
                 max_x = SOL_MAX(max_x, SOL_MAX(x0, x1));
                 max_y = SOL_MAX(max_y, SOL_MAX(y0, y1));
             }
 
-            bx = ((min_x >= 0) ? (min_x >> 8) : -(((-min_x) + 255) >> 8)) - 1;
-            by = ((min_y >= 0) ? (min_y >> 8) : -(((-min_y) + 255) >> 8)) - 1;
-            bw = (((max_x + 255) >= 0) ? ((max_x + 255) >> 8) : -(((-max_x) + 255) >> 8)) - bx + 1;
-            bh = (((max_y + 255) >= 0) ? ((max_y + 255) >> 8) : -(((-max_y) + 255) >> 8)) - by + 1;
+            bx = (int32_t)(((min_x >= 0) ? (min_x >> 8) : -(((-min_x) + 255) >> 8)) - 1);
+            by = (int32_t)(((min_y >= 0) ? (min_y >> 8) : -(((-min_y) + 255) >> 8)) - 1);
+            bw =
+                (int32_t)((((max_x + 255) >= 0) ? ((max_x + 255) >> 8) : -(((-max_x) + 255) >> 8)) -
+                          bx + 1);
+            bh =
+                (int32_t)((((max_y + 255) >= 0) ? ((max_y + 255) >> 8) : -(((-max_y) + 255) >> 8)) -
+                          by + 1);
 
             if (bw <= 0 || bh <= 0 || bw > SOL__TTF_MAX_GLYPH_DIM || bh > SOL__TTF_MAX_GLYPH_DIM) {
                 return false;
