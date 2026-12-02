@@ -1063,6 +1063,10 @@ sol_status_t sol_image_load_mem(sol_image_t *img, const uint8_t *data, size_t si
 }
 
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(push)
+        #pragma warning(disable : 4996)
+    #endif
 sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t *arena) {
     FILE *fp;
     long fsize;
@@ -1187,4 +1191,7 @@ sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *path,
     SOL_FREE(buf);
     return SOL_OK;
 }
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(pop)
+    #endif
 #endif

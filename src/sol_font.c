@@ -893,6 +893,10 @@ void sol_draw_glyph_bitmap(sol_surface_t *surf, int32_t x, int32_t y,
 }
 
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(push)
+        #pragma warning(disable : 4996)
+    #endif
 SOL_PRIVATE sol_status_t sol__read_entire_file(const char *path, uint8_t **out_buf,
                                                size_t *out_size) {
     FILE *fp;
@@ -980,4 +984,7 @@ sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path, int32_t 
     return st;
 }
 
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(pop)
+    #endif
 #endif
