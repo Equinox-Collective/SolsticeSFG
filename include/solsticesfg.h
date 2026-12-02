@@ -720,4 +720,87 @@ SOL_API sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path,
 }
 #endif
 
+/* ============================================================================
+ * Phase 5.4: Text Measurement, Layout & Rich Rendering (sol_text.c)
+ * ============================================================================ */
+
+typedef enum sol_text_align {
+    SOL_ALIGN_LEFT = 0,
+    SOL_ALIGN_CENTER,
+    SOL_ALIGN_RIGHT
+} sol_text_align_t;
+
+typedef enum sol_text_valign {
+    SOL_VALIGN_TOP = 0,
+    SOL_VALIGN_MIDDLE,
+    SOL_VALIGN_BOTTOM
+} sol_text_valign_t;
+
+typedef enum sol_text_wrap { SOL_WRAP_NONE = 0, SOL_WRAP_WORD, SOL_WRAP_CHAR } sol_text_wrap_t;
+
+enum sol_text_flags {
+    SOL_TEXT_BOLD = 1u << 0,
+    SOL_TEXT_ITALIC = 1u << 1,
+    SOL_TEXT_UNDERLINE = 1u << 2,
+    SOL_TEXT_STRIKETHROUGH = 1u << 3,
+    SOL_TEXT_ELLIPSIS = 1u << 4
+};
+
+typedef struct sol_text_style {
+    int32_t px_height; /* 0 = use font->pixel_height */
+    int32_t letter_spacing;
+    int32_t line_spacing;
+    uint32_t flags;
+    sol_color_t color;
+
+    /* Optional gradient fill across text (NULL = solid color) */
+    const sol_gradient_stop_t *gradient_stops;
+    size_t gradient_stop_count;
+    bool gradient_vertical;
+    bool gradient_linear_gamma;
+    uint8_t gradient_offset; /* 0..255 phase shift for animated shimmering */
+
+    /* Drop shadow & crisp outline (alpha == 0 disables) */
+    sol_color_t shadow_color;
+    int32_t shadow_x;
+    int32_t shadow_y;
+    sol_color_t outline_color;
+    int32_t outline_px;
+
+    /* Byte-range selection highlight (sel_start < sel_end && alpha > 0) */
+    sol_color_t selection_bg;
+    size_t sel_start;
+    size_t sel_end;
+} sol_text_style_t;
+
+typedef struct sol_text_metrics {
+    int32_t width;
+    int32_t height;
+    int32_t line_count;
+    int32_t ascent;
+    int32_t descent;
+} sol_text_metrics_t;
+
+SOL_API sol_text_style_t sol_text_style_default(sol_color_t color);
+
+SOL_API void sol_text_measure(sol_font_t *font, const char *utf8, size_t byte_len,
+                              const sol_text_style_t *style, int32_t max_width,
+                              sol_text_wrap_t wrap, sol_text_metrics_t *out_metrics);
+
+SOL_API void sol_text_draw(sol_surface_t *surf, sol_font_t *font, int32_t x, int32_t y,
+                           const char *utf8, size_t byte_len, const sol_text_style_t *style);
+
+SOL_API void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box,
+                               const char *utf8, size_t byte_len, const sol_text_style_t *style,
+                               sol_text_align_t align, sol_text_valign_t valign,
+                               sol_text_wrap_t wrap);
+
+SOL_API size_t sol_text_hit_test(sol_font_t *font, const char *utf8, size_t byte_len,
+                                 const sol_text_style_t *style, int32_t max_width,
+                                 sol_text_wrap_t wrap, int32_t rel_x, int32_t rel_y);
+
+SOL_API sol_rect_t sol_text_cursor_rect(sol_font_t *font, const char *utf8, size_t byte_len,
+                                        const sol_text_style_t *style, int32_t max_width,
+                                        sol_text_wrap_t wrap, size_t byte_cursor);
+
 #endif /* SOLSTICESFG_H */

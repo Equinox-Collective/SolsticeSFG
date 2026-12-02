@@ -378,15 +378,16 @@ static void render_scene_aim_test(sol_surface_t *surf, aim_state_t *aim, int32_t
 
 static void draw_topbar(sol_surface_t *surf, int32_t active_tab, int32_t mouse_x, int32_t mouse_y) {
     int32_t i;
-    sol_color_t tab_colors[6] = {SOL_RGB(90, 140, 255),  SOL_RGB(255, 110, 120),
+    sol_color_t tab_colors[7] = {SOL_RGB(90, 140, 255),  SOL_RGB(255, 110, 120),
                                  SOL_RGB(70, 210, 160),  SOL_RGB(255, 185, 60),
-                                 SOL_RGB(185, 110, 255), SOL_RGB(80, 235, 120)};
+                                 SOL_RGB(185, 110, 255), SOL_RGB(80, 235, 120),
+                                 SOL_RGB(255, 125, 200)};
 
     sol_fill_rect(surf, SOL_RECT(0, 0, surf->width, 52), SOL_ARGB(235, 18, 20, 32));
     sol_draw_hline(surf, 0, 52, surf->width, SOL_ARGB(90, 255, 255, 255));
 
-    for (i = 0; i < 6; ++i) {
-        sol_rect_t tab = SOL_RECT(16 + i * 116, 10, 104, 32);
+    for (i = 0; i < 7; ++i) {
+        sol_rect_t tab = SOL_RECT(12 + i * 110, 10, 100, 32);
         bool hovered = sol_rect_contains_point(tab, mouse_x, mouse_y);
         bool active = (i == active_tab);
         sol_color_t bg =
@@ -398,26 +399,32 @@ static void draw_topbar(sol_surface_t *surf, int32_t active_tab, int32_t mouse_x
         }
 
         if (i == 0) {
-            sol_fill_circle_aa(surf, tab.x + 52, tab.y + 16, 7, SOL_COLOR_WHITE);
+            sol_fill_circle_aa(surf, tab.x + 50, tab.y + 16, 7, SOL_COLOR_WHITE);
         } else if (i == 1) {
-            sol_fill_circle_aa(surf, tab.x + 47, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
-            sol_fill_circle_aa(surf, tab.x + 57, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
+            sol_fill_circle_aa(surf, tab.x + 45, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
+            sol_fill_circle_aa(surf, tab.x + 55, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
         } else if (i == 2) {
-            sol_fill_rect_gradient_h(surf, SOL_RECT(tab.x + 34, tab.y + 10, 36, 12),
+            sol_fill_rect_gradient_h(surf, SOL_RECT(tab.x + 32, tab.y + 10, 36, 12),
                                      SOL_COLOR_WHITE, SOL_RGB(40, 40, 80));
         } else if (i == 3) {
-            sol_draw_rect(surf, SOL_RECT(tab.x + 40, tab.y + 9, 24, 14), SOL_COLOR_WHITE);
-            sol_fill_rect(surf, SOL_RECT(tab.x + 45, tab.y + 13, 14, 6), SOL_COLOR_WHITE);
+            sol_draw_rect(surf, SOL_RECT(tab.x + 38, tab.y + 9, 24, 14), SOL_COLOR_WHITE);
+            sol_fill_rect(surf, SOL_RECT(tab.x + 43, tab.y + 13, 14, 6), SOL_COLOR_WHITE);
         } else if (i == 4) {
-            sol_fill_rounded_rect_aa(surf, SOL_RECT(tab.x + 38, tab.y + 8, 28, 16), 4,
+            sol_fill_rounded_rect_aa(surf, SOL_RECT(tab.x + 36, tab.y + 8, 28, 16), 4,
                                      SOL_ARGB(150, 255, 255, 255));
-            sol_draw_rounded_rect_aa(surf, SOL_RECT(tab.x + 38, tab.y + 8, 28, 16), 4, 1,
+            sol_draw_rounded_rect_aa(surf, SOL_RECT(tab.x + 36, tab.y + 8, 28, 16), 4, 1,
                                      SOL_COLOR_WHITE);
+        } else if (i == 5) {
+            sol_draw_circle_aa(surf, tab.x + 50, tab.y + 16, 7, 2, SOL_COLOR_WHITE);
+            sol_draw_line(surf, tab.x + 40, tab.y + 16, tab.x + 60, tab.y + 16, SOL_COLOR_WHITE);
+            sol_draw_line(surf, tab.x + 50, tab.y + 6, tab.x + 50, tab.y + 26, SOL_COLOR_WHITE);
         } else {
-            /* Tab 6: Crosshair icon for Aim Test */
-            sol_draw_circle_aa(surf, tab.x + 52, tab.y + 16, 7, 2, SOL_COLOR_WHITE);
-            sol_draw_line(surf, tab.x + 42, tab.y + 16, tab.x + 62, tab.y + 16, SOL_COLOR_WHITE);
-            sol_draw_line(surf, tab.x + 52, tab.y + 6, tab.x + 52, tab.y + 26, SOL_COLOR_WHITE);
+            /* Tab 7: 'A' glyph icon for Typography */
+            sol_draw_line_thick_aa(surf, tab.x + 42, tab.y + 24, tab.x + 50, tab.y + 8, 2,
+                                   SOL_CAP_ROUND, SOL_COLOR_WHITE);
+            sol_draw_line_thick_aa(surf, tab.x + 50, tab.y + 8, tab.x + 58, tab.y + 24, 2,
+                                   SOL_CAP_ROUND, SOL_COLOR_WHITE);
+            sol_draw_line_aa(surf, tab.x + 45, tab.y + 19, tab.x + 55, tab.y + 19, SOL_COLOR_WHITE);
         }
     }
 }
@@ -563,19 +570,279 @@ static void render_scene_aa_glass(sol_surface_t *surf, int32_t mx, int32_t my, i
                          8, 5, SOL_ARGB(180, 255, 255, 255));
 }
 
+/* ============================================================================
+ * Scene 7: Typography & Rich Text Showcase (TTF/OTF/TTC + Gradients + Hit-Test)
+ * ============================================================================ */
+
+typedef struct txt_showcase_state {
+    sol_font_t ui_font;
+    sol_font_t cjk_font;
+    sol_font_t mono_font;
+    bool has_cjk;
+    bool has_mono;
+    uint8_t bmp_fallback[64 * 8];
+
+    size_t cursor_byte;
+    size_t sel_anchor;
+    size_t sel_active;
+    bool dragging;
+    int32_t box_w;
+} txt_showcase_state_t;
+
+static void txt_init_fallback_bmp(uint8_t table[64 * 8], sol_font_t *out_font) {
+    size_t i;
+    memset(table, 0, 64u * 8u);
+    for (i = 33u; i < 96u; ++i) {
+        size_t off = (i - 32u) * 8u;
+        table[off + 1u] = 0x3Cu;
+        table[off + 2u] = 0x66u;
+        table[off + 3u] = 0x7Eu;
+        table[off + 4u] = 0x66u;
+        table[off + 5u] = 0x66u;
+        table[off + 6u] = 0x3Cu;
+    }
+    sol_font_init_bitmap(out_font, table, 8, 8, 32u, 64u, true);
+}
+
+static bool txt_try_load_any(sol_font_t *font, const char *const *paths, size_t count,
+                             int32_t px_height) {
+    size_t i;
+    for (i = 0u; i < count; ++i) {
+        if (sol_font_load_ttf_file(font, paths[i], px_height, NULL) == SOL_OK) {
+            printf("[Text] Loaded font '%s'\n", paths[i]);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void txt_showcase_init(txt_showcase_state_t *ts) {
+    static const char *const k_ui_paths[] = {
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    };
+    static const char *const k_cjk_paths[] = {
+        "C:\\Windows\\Fonts\\msgothic.ttc",
+        "C:\\Windows\\Fonts\\YuGothR.ttc",
+        "C:\\Windows\\Fonts\\meiryo.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    };
+    static const char *const k_mono_paths[] = {
+        "C:\\Windows\\Fonts\\consola.ttf",
+        "C:\\Windows\\Fonts\\lucon.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    };
+
+    memset(ts, 0, sizeof(*ts));
+    ts->box_w = 340;
+    ts->cursor_byte = 6u;
+    ts->sel_anchor = 0u;
+    ts->sel_active = 0u;
+
+    if (!txt_try_load_any(&ts->ui_font, k_ui_paths, sizeof(k_ui_paths) / sizeof(k_ui_paths[0]),
+                          24)) {
+        txt_init_fallback_bmp(ts->bmp_fallback, &ts->ui_font);
+        printf("[Text] Using built-in 8x8 fallback bitmap font\n");
+    }
+
+    ts->has_cjk = txt_try_load_any(&ts->cjk_font, k_cjk_paths,
+                                   sizeof(k_cjk_paths) / sizeof(k_cjk_paths[0]), 24);
+    if (ts->has_cjk) {
+        sol_font_set_fallback(&ts->ui_font, &ts->cjk_font);
+    }
+
+    ts->has_mono = txt_try_load_any(&ts->mono_font, k_mono_paths,
+                                    sizeof(k_mono_paths) / sizeof(k_mono_paths[0]), 18);
+    if (ts->has_mono && ts->has_cjk) {
+        sol_font_set_fallback(&ts->mono_font, &ts->cjk_font);
+    }
+}
+
+static void txt_showcase_destroy(txt_showcase_state_t *ts) {
+    sol_font_destroy(&ts->ui_font);
+    if (ts->has_cjk) {
+        sol_font_destroy(&ts->cjk_font);
+    }
+    if (ts->has_mono) {
+        sol_font_destroy(&ts->mono_font);
+    }
+}
+
+static const char *const k_txt_editable =
+    "Click or drag here! \xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 "
+    "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E UTF-8";
+
+static sol_rect_t txt_edit_inner_rect(void) {
+    return SOL_RECT(40, 412, 720, 62);
+}
+
+static void txt_handle_mouse(txt_showcase_state_t *ts, sol_event_type_t ev_type, int32_t mx,
+                             int32_t my) {
+    sol_rect_t box = txt_edit_inner_rect();
+    sol_font_t *f = ts->has_mono ? &ts->mono_font : &ts->ui_font;
+    sol_text_style_t st = sol_text_style_default(SOL_COLOR_WHITE);
+    st.px_height = 20;
+
+    if (ev_type == SOL_EVENT_MOUSE_DOWN && sol_rect_contains_point(box, mx, my)) {
+        size_t idx = sol_text_hit_test(f, k_txt_editable, (size_t)-1, &st, box.w - 24,
+                                       SOL_WRAP_NONE, mx - (box.x + 12), my - (box.y + 18));
+        ts->cursor_byte = idx;
+        ts->sel_anchor = idx;
+        ts->sel_active = idx;
+        ts->dragging = true;
+    } else if (ev_type == SOL_EVENT_MOUSE_MOVE && ts->dragging) {
+        size_t idx = sol_text_hit_test(f, k_txt_editable, (size_t)-1, &st, box.w - 24,
+                                       SOL_WRAP_NONE, mx - (box.x + 12), my - (box.y + 18));
+        ts->cursor_byte = idx;
+        ts->sel_active = idx;
+    } else if (ev_type == SOL_EVENT_MOUSE_UP) {
+        ts->dragging = false;
+    }
+}
+
+static void render_scene_typography(sol_surface_t *surf, txt_showcase_state_t *ts, int32_t radius,
+                                    uint64_t tick) {
+    sol_gradient_stop_t rainbow[5] = {{0u, SOL_RGB(255, 85, 115)},
+                                      {64u, SOL_RGB(255, 200, 75)},
+                                      {128u, SOL_RGB(80, 240, 170)},
+                                      {192u, SOL_RGB(90, 175, 255)},
+                                      {255u, SOL_RGB(255, 85, 115)}};
+    sol_gradient_stop_t sunset[2] = {{0u, SOL_RGB(255, 120, 90)}, {255u, SOL_RGB(160, 110, 255)}};
+    sol_text_style_t st;
+    sol_rect_t wrap_card;
+    sol_rect_t edit_box;
+    int32_t wrap_w;
+
+    sol_fill_rect_gradient_v(surf, SOL_RECT(0, 53, surf->width, surf->height - 53),
+                             SOL_RGB(14, 16, 28), SOL_RGB(26, 20, 42));
+
+    /* 1. Hero animated shimmering rainbow title with crisp outline + drop shadow */
+    st = sol_text_style_default(SOL_COLOR_WHITE);
+    st.px_height = 34;
+    st.flags = SOL_TEXT_BOLD;
+    st.gradient_stops = rainbow;
+    st.gradient_stop_count = 5u;
+    st.gradient_offset = (uint8_t)((tick / 12u) & 255u);
+    st.shadow_color = SOL_ARGB(180, 0, 0, 0);
+    st.shadow_x = 2;
+    st.shadow_y = 3;
+    st.outline_color = SOL_ARGB(200, 12, 14, 24);
+    st.outline_px = 1;
+    sol_text_draw_box(surf, &ts->ui_font, SOL_RECT(24, 68, surf->width - 48, 48),
+                      "SolsticeSFG Typography Engine (C99)", (size_t)-1, &st, SOL_ALIGN_CENTER,
+                      SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+
+    /* 2. Left card: Multi-language (ASCII + Cyrillic + Japanese) + Styles */
+    sol_fill_rounded_rect_aa(surf, SOL_RECT(24, 128, 370, 260), 14, SOL_ARGB(210, 24, 28, 46));
+    sol_draw_rounded_rect_aa(surf, SOL_RECT(24, 128, 370, 260), 14, 1, SOL_ARGB(90, 255, 255, 255));
+
+    st = sol_text_style_default(SOL_RGB(170, 220, 255));
+    st.px_height = 20;
+    sol_text_draw(surf, &ts->ui_font, 40, 144,
+                  "\xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0 + "
+                  "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E (UTF-8)",
+                  (size_t)-1, &st);
+
+    st = sol_text_style_default(SOL_RGB(255, 195, 100));
+    st.px_height = 22;
+    st.flags = SOL_TEXT_BOLD | SOL_TEXT_ITALIC;
+    sol_text_draw(surf, &ts->ui_font, 40, 180, "Synthetic Bold & Italic Slant", (size_t)-1, &st);
+
+    st = sol_text_style_default(SOL_RGB(110, 240, 180));
+    st.px_height = 20;
+    st.flags = SOL_TEXT_UNDERLINE;
+    sol_text_draw(surf, &ts->ui_font, 40, 218, "Underlined crisp baseline text", (size_t)-1, &st);
+
+    st = sol_text_style_default(SOL_RGB(255, 120, 130));
+    st.px_height = 20;
+    st.flags = SOL_TEXT_STRIKETHROUGH;
+    sol_text_draw(surf, &ts->ui_font, 40, 254, "Strikethrough + Vertical Grad:", (size_t)-1, &st);
+
+    st = sol_text_style_default(SOL_COLOR_WHITE);
+    st.px_height = 28;
+    st.gradient_stops = sunset;
+    st.gradient_stop_count = 2u;
+    st.gradient_vertical = true;
+    st.shadow_color = SOL_ARGB(140, 0, 0, 0);
+    st.shadow_x = 2;
+    st.shadow_y = 2;
+    sol_text_draw(surf, &ts->ui_font, 40, 292, "EquantOS / Windows DE", (size_t)-1, &st);
+
+    if (ts->has_mono) {
+        st = sol_text_style_default(SOL_RGB(190, 200, 220));
+        st.px_height = 15;
+        sol_text_draw(surf, &ts->mono_font, 40, 342, "Consolas 15px: uint32_t *fb = pixels;",
+                      (size_t)-1, &st);
+    }
+
+    /* 3. Right card: Live resizable Word-Wrap & Ellipsis box (mouse wheel changes width!) */
+    wrap_w = 180 + (radius * 12) / 10;
+    if (wrap_w > 356) {
+        wrap_w = 356;
+    }
+    wrap_card = SOL_RECT(414, 128, wrap_w, 260);
+    sol_fill_rounded_rect_aa(surf, wrap_card, 14, SOL_ARGB(210, 24, 28, 46));
+    sol_draw_rounded_rect_aa(surf, wrap_card, 14, 1, SOL_RGB(110, 150, 255));
+
+    st = sol_text_style_default(SOL_RGB(230, 235, 250));
+    st.px_height = 18;
+    st.line_spacing = 4;
+    st.flags = SOL_TEXT_ELLIPSIS;
+    sol_text_draw_box(
+        surf, &ts->ui_font,
+        SOL_RECT(wrap_card.x + 14, wrap_card.y + 14, wrap_card.w - 28, wrap_card.h - 28),
+        "Scroll mouse wheel to resize this word-wrapped box live! SolsticeSFG wraps UTF-8 words "
+        "without heap allocations and cleanly clips overflow with ellipsis...",
+        (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_WORD);
+
+    /* 4. Bottom card: Interactive Hit-Test + Drag Selection + Blinking Caret */
+    edit_box = txt_edit_inner_rect();
+    sol_fill_rounded_rect_aa(surf, edit_box, 12, SOL_RGB(20, 24, 38));
+    sol_draw_rounded_rect_aa(surf, edit_box, 12, 2, SOL_RGB(95, 210, 175));
+
+    {
+        sol_font_t *ef = ts->has_mono ? &ts->mono_font : &ts->ui_font;
+        size_t s0 = (ts->sel_anchor < ts->sel_active) ? ts->sel_anchor : ts->sel_active;
+        size_t s1 = (ts->sel_anchor > ts->sel_active) ? ts->sel_anchor : ts->sel_active;
+        sol_rect_t caret;
+
+        st = sol_text_style_default(SOL_COLOR_WHITE);
+        st.px_height = 20;
+        st.selection_bg = SOL_ARGB(190, 70, 130, 240);
+        st.sel_start = s0;
+        st.sel_end = s1;
+
+        sol_text_draw_box(surf, ef, SOL_RECT(edit_box.x + 12, edit_box.y + 18, edit_box.w - 24, 28),
+                          k_txt_editable, (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP,
+                          SOL_WRAP_NONE);
+
+        caret = sol_text_cursor_rect(ef, k_txt_editable, (size_t)-1, &st, edit_box.w - 24,
+                                     SOL_WRAP_NONE, ts->cursor_byte);
+        if (((tick / 450u) & 1u) == 0u) {
+            sol_fill_rect(
+                surf, SOL_RECT(edit_box.x + 12 + caret.x, edit_box.y + 18 + caret.y, 2, caret.h),
+                SOL_RGB(100, 255, 180));
+        }
+    }
+}
+
 int main(int argc, char **argv) {
-    sol_window_t *win = sol_window_create("SolsticeSFG Sandbox — Aim Test", 800, 520);
+    sol_window_t *win = sol_window_create("SolsticeSFG Sandbox — Typography", 800, 520);
     const char *custom_png = (argc > 1) ? argv[1] : NULL;
     sol_event_t ev;
     bool running = true;
-    int32_t active_tab = 5; /* Start right on Scene 6 (Ultimate Aim Test)! */
+    int32_t active_tab = 6; /* Start on Scene 7 (Typography Showcase) */
     int32_t mouse_x = 400;
     int32_t mouse_y = 280;
-    int32_t radius = 48;
+    int32_t radius = 96;
     uint64_t start_ms = sol_time_ms();
     uint64_t fps_timer = start_ms;
     uint32_t frames = 0;
     static aim_state_t s_aim;
+    static txt_showcase_state_t s_txt;
 
     if (win == NULL) {
         fprintf(stderr, "Failed to open SolsticeSFG window\n");
@@ -583,6 +850,7 @@ int main(int argc, char **argv) {
     }
 
     aim_init(&s_aim, custom_png, start_ms);
+    txt_showcase_init(&s_txt);
 
     while (running) {
         bool clicked = false;
@@ -595,6 +863,9 @@ int main(int argc, char **argv) {
             case SOL_EVENT_MOUSE_MOVE:
                 mouse_x = ev.x;
                 mouse_y = ev.y;
+                if (active_tab == 6) {
+                    txt_handle_mouse(&s_txt, SOL_EVENT_MOUSE_MOVE, ev.x, ev.y);
+                }
                 break;
             case SOL_EVENT_MOUSE_DOWN:
                 mouse_x = ev.x;
@@ -602,21 +873,29 @@ int main(int argc, char **argv) {
                 if (ev.button == SOL_MOUSE_LEFT) {
                     if (ev.y >= 10 && ev.y <= 42) {
                         int32_t i;
-                        for (i = 0; i < 6; ++i) {
-                            if (sol_rect_contains_point(SOL_RECT(16 + i * 116, 10, 104, 32), ev.x,
+                        for (i = 0; i < 7; ++i) {
+                            if (sol_rect_contains_point(SOL_RECT(12 + i * 110, 10, 100, 32), ev.x,
                                                         ev.y)) {
                                 active_tab = i;
                             }
                         }
                     } else {
                         clicked = true;
+                        if (active_tab == 6) {
+                            txt_handle_mouse(&s_txt, SOL_EVENT_MOUSE_DOWN, ev.x, ev.y);
+                        }
                     }
                 }
                 break;
+            case SOL_EVENT_MOUSE_UP:
+                if (active_tab == 6 && ev.button == SOL_MOUSE_LEFT) {
+                    txt_handle_mouse(&s_txt, SOL_EVENT_MOUSE_UP, ev.x, ev.y);
+                }
+                break;
             case SOL_EVENT_MOUSE_WHEEL:
-                radius += ev.wheel_delta * 6;
-                if (radius < 12) {
-                    radius = 12;
+                radius += ev.wheel_delta * 8;
+                if (radius < 16) {
+                    radius = 16;
                 }
                 if (radius > 160) {
                     radius = 160;
@@ -625,7 +904,7 @@ int main(int argc, char **argv) {
             case SOL_EVENT_KEY_DOWN:
                 if (ev.keycode == 27u) { /* ESC */
                     running = false;
-                } else if (ev.keycode >= '1' && ev.keycode <= '6') {
+                } else if (ev.keycode >= '1' && ev.keycode <= '7') {
                     active_tab = (int32_t)(ev.keycode - '1');
                 } else if (ev.keycode == 'R') {
                     s_aim.hits = 0u;
@@ -655,9 +934,11 @@ int main(int argc, char **argv) {
                     render_scene_subviews(surf, tick);
                 } else if (active_tab == 4) {
                     render_scene_aa_glass(surf, mouse_x, mouse_y, radius, tick);
-                } else {
+                } else if (active_tab == 5) {
                     aim_update_and_click(&s_aim, surf, mouse_x, mouse_y, clicked, now);
                     render_scene_aim_test(surf, &s_aim, mouse_x, mouse_y, now);
+                } else {
+                    render_scene_typography(surf, &s_txt, radius, tick);
                 }
 
                 sol_surface_reset_clip(surf);
@@ -677,9 +958,13 @@ int main(int argc, char **argv) {
                              "%u FPS",
                              (unsigned int)s_aim.hits, (unsigned int)s_aim.misses,
                              (unsigned int)acc, (unsigned int)fps);
+                } else if (active_tab == 6) {
+                    snprintf(title, sizeof(title),
+                             "SolsticeSFG Typography | Cursor: %u | Wheel=wrap width | %u FPS",
+                             (unsigned int)s_txt.cursor_byte, (unsigned int)fps);
                 } else {
                     snprintf(title, sizeof(title),
-                             "SolsticeSFG Sandbox | Scene %d (keys 1-6, ESC=quit) | %u FPS",
+                             "SolsticeSFG Sandbox | Scene %d (keys 1-7, ESC=quit) | %u FPS",
                              (int)(active_tab + 1), (unsigned int)fps);
                 }
                 sol_window_set_title(win, title);
@@ -691,6 +976,7 @@ int main(int argc, char **argv) {
         sol_sleep_ms(8u);
     }
 
+    txt_showcase_destroy(&s_txt);
     sol_window_destroy(win);
     return 0;
 }

@@ -151,17 +151,17 @@ Status legend:
 - [x] **Font Fallback Chain:** attach fallback fonts (e.g., UI Sans `.ttf` -> Symbols `.ttf` -> CJK `.ttf` -> `.psf2` -> 8x16 missing-box fallback) so mixed English/Cyrillic/Japanese/Symbols render seamlessly in one string!
 
 ### 5.4 Rich Text Rendering, Effects & Layout (`sol_text.c`)
-- [ ] **Arbitrary scaling** (integer pixel-crisp scaling for bitmap/PSF fonts + true vector scaling for TTF/OTF)
-- [ ] **Text coloring & gradients:**
+- [x] **Arbitrary scaling** (integer pixel-crisp scaling for bitmap/PSF fonts + true vector scaling for TTF/OTF)
+- [x] **Text coloring & gradients:**
   - Solid color, per-glyph or span-wide **horizontal/vertical/diagonal color gradients** (rainbow/sunset/theme gradients across text!)
   - **Drop shadow** & **outline/stroke** text effects (readable HUD/OS overlay labels over any wallpaper)
   - Synthetic **Bold** (dilation/double-strike), **Italic** (shear transform), **Underline**, **Strikethrough**, **Background highlight** (for text selection!)
-- [ ] **Layout & Measurement:**
+- [x] **Layout & Measurement:**
   - `sol_text_measure` (exact bounding box width, height, ascent, descent, line count)
   - Alignment (`LEFT`, `CENTER`, `RIGHT`, `TOP`, `MIDDLE`, `BOTTOM`)
   - Word wrapping (`sol_text_wrap` within max width) & ellipsis truncation (`"Long File Name..."`)
   - Caret / hit-testing API: `sol_text_hit_test(x, y) -> byte_offset` and `sol_text_caret_x(byte_offset) -> x` (required for text editors, terminals, and UI input boxes!)
-- [ ] **Comprehensive Text Test Suite (`tests/test_text.c` + `examples/text_showcase.c`):**
+- [x] **Comprehensive Text Test Suite (`tests/test_text.c` + `examples/text_showcase.c`):**
   - Test UTF-8 edge cases (ASCII, Cyrillic, Japanese/CJK, math/box-drawing/arrow Unicode symbols, malformed byte sequences)
   - Render visual PPM showcase proving: multiple sizes, gradients across text, rotated/scaled text, shadows/outlines, word wrap, `.psf2` + `.ttf` + `.otf` + bitmap fonts side by side!
 
