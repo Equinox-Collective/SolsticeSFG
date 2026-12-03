@@ -8,7 +8,7 @@
 
 #include "sol_backend.h"
 
-#define SOL__WIN32_CLASS_NAME "SolsticeSFGWindowClass"
+#define SOL__WIN32_CLASS_NAME L"SolsticeSFGWindowClass"
 #define SOL__WIN32_EV_CAP 256
 
 struct sol_window {
@@ -22,13 +22,67 @@ struct sol_window {
     sol_event_t queue[SOL__WIN32_EV_CAP];
     uint32_t q_head;
     uint32_t q_tail;
+    uint16_t high_surrogate;
     bool destroyed;
+    sol_paint_fn paint_cb;
+    void *paint_user;
 };
+
+static uint32_t sol__win32_mods(void) {
+    uint32_t m = 0u;
+    if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        m |= SOL_MOD_SHIFT;
+    }
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        m |= SOL_MOD_CTRL;
+    }
+    if ((GetKeyState(VK_MENU) & 0x8000) != 0) {
+        m |= SOL_MOD_ALT;
+    }
+    return m;
+}
+
+static sol_key_t sol__win32_map_key(WPARAM wp) {
+    switch (wp) {
+    case VK_BACK:
+        return SOL_KEY_BACKSPACE;
+    case VK_DELETE:
+        return SOL_KEY_DELETE;
+    case VK_RETURN:
+        return SOL_KEY_ENTER;
+    case VK_TAB:
+        return SOL_KEY_TAB;
+    case VK_ESCAPE:
+        return SOL_KEY_ESCAPE;
+    case VK_LEFT:
+        return SOL_KEY_LEFT;
+    case VK_RIGHT:
+        return SOL_KEY_RIGHT;
+    case VK_UP:
+        return SOL_KEY_UP;
+    case VK_DOWN:
+        return SOL_KEY_DOWN;
+    case VK_HOME:
+        return SOL_KEY_HOME;
+    case VK_END:
+        return SOL_KEY_END;
+    case 'A':
+        return SOL_KEY_A;
+    case 'C':
+        return SOL_KEY_C;
+    case 'V':
+        return SOL_KEY_V;
+    case 'X':
+        return SOL_KEY_X;
+    default:
+        return SOL_KEY_NONE;
+    }
+}
 
 static void sol__win32_push_event(sol_window_t *win, const sol_event_t *ev) {
     uint32_t next_tail = (win->q_tail + 1u) % SOL__WIN32_EV_CAP;
     if (next_tail == win->q_head) {
-        return; /* Drop oldest overflow cleanly */
+        return;
     }
     win->queue[win->q_tail] = *ev;
     win->q_tail = next_tail;
@@ -64,7 +118,7 @@ static bool sol__win32_resize_dib(sol_window_t *win, int32_t width, int32_t heig
     memset(&bmi, 0, sizeof(bmi));
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = (LONG)width;
-    bmi.bmiHeader.biHeight = -(LONG)height; /* Negative height = top-down framebuffer */
+    bmi.bmiHeader.biHeight = -(LONG)height;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -100,10 +154,10 @@ static bool sol__win32_resize_dib(sol_window_t *win, int32_t width, int32_t heig
 }
 
 static LRESULT CALLBACK sol__win32_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-    sol_window_t *win = (sol_window_t *)(uintptr_t)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    sol_window_t *win = (sol_window_t *)(uintptr_t)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
 
     if (win == NULL) {
-        return DefWindowProcA(hwnd, msg, wparam, lparam);
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
 
     switch (msg) {
@@ -130,6 +184,9 @@ static LRESULT CALLBACK sol__win32_proc(HWND hwnd, UINT msg, WPARAM wparam, LPAR
                 ev.width = w;
                 ev.height = h;
                 sol__win32_push_event(win, &ev);
+                if (win->paint_cb != NULL) {
+                    win->paint_cb(win, win->paint_user);
+                }
             }
         }
         return 0;
@@ -211,6 +268,8 @@ static LRESULT CALLBACK sol__win32_proc(HWND hwnd, UINT msg, WPARAM wparam, LPAR
         memset(&ev, 0, sizeof(ev));
         ev.type = SOL_EVENT_KEY_DOWN;
         ev.keycode = (uint32_t)wparam;
+        ev.key = sol__win32_map_key(wparam);
+        ev.mods = sol__win32_mods();
         sol__win32_push_event(win, &ev);
         return 0;
     }
@@ -221,20 +280,57 @@ static LRESULT CALLBACK sol__win32_proc(HWND hwnd, UINT msg, WPARAM wparam, LPAR
         memset(&ev, 0, sizeof(ev));
         ev.type = SOL_EVENT_KEY_UP;
         ev.keycode = (uint32_t)wparam;
+        ev.key = sol__win32_map_key(wparam);
+        ev.mods = sol__win32_mods();
         sol__win32_push_event(win, &ev);
         return 0;
     }
 
+    case WM_CHAR: {
+        uint16_t ch16 = (uint16_t)wparam;
+        if (ch16 < 32u || ch16 == 127u) {
+            return 0;
+        }
+        if (ch16 >= 0xD800u && ch16 <= 0xDBFFu) {
+            win->high_surrogate = ch16;
+            return 0;
+        }
+        {
+            uint16_t u16[2];
+            size_t u16_len;
+            sol_event_t ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = SOL_EVENT_TEXT_INPUT;
+            if (ch16 >= 0xDC00u && ch16 <= 0xDFFFu && win->high_surrogate != 0u) {
+                u16[0] = win->high_surrogate;
+                u16[1] = ch16;
+                u16_len = 2u;
+                win->high_surrogate = 0u;
+            } else {
+                win->high_surrogate = 0u;
+                u16[0] = ch16;
+                u16_len = 1u;
+            }
+            ev.text_len =
+                (uint8_t)sol_utf16_to_utf8(u16, u16_len, ev.text_utf8, sizeof(ev.text_utf8));
+            if (ev.text_len > 0u) {
+                sol__win32_push_event(win, &ev);
+            }
+        }
+        return 0;
+    }
+
     default:
-        return DefWindowProcA(hwnd, msg, wparam, lparam);
+        return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
 }
 
 sol_window_t *sol_window_create(const char *title, int32_t width, int32_t height) {
     static bool s_class_registered = false;
-    HINSTANCE hinst = GetModuleHandleA(NULL);
+    HINSTANCE hinst = GetModuleHandleW(NULL);
     DWORD style = WS_OVERLAPPEDWINDOW;
     RECT wr;
+    uint16_t wtitle[256];
     sol_window_t *win;
 
     if (width <= 0 || height <= 0) {
@@ -242,14 +338,14 @@ sol_window_t *sol_window_create(const char *title, int32_t width, int32_t height
     }
 
     if (!s_class_registered) {
-        WNDCLASSA wc;
+        WNDCLASSW wc;
         memset(&wc, 0, sizeof(wc));
         wc.style = CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = sol__win32_proc;
         wc.hInstance = hinst;
         wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
         wc.lpszClassName = SOL__WIN32_CLASS_NAME;
-        if (!RegisterClassA(&wc)) {
+        if (!RegisterClassW(&wc)) {
             return NULL;
         }
         s_class_registered = true;
@@ -266,15 +362,16 @@ sol_window_t *sol_window_create(const char *title, int32_t width, int32_t height
     wr.bottom = (LONG)height;
     AdjustWindowRectEx(&wr, style, FALSE, 0);
 
-    win->hwnd = CreateWindowExA(0, SOL__WIN32_CLASS_NAME, (title != NULL) ? title : "SolsticeSFG",
-                                style, CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left,
-                                wr.bottom - wr.top, NULL, NULL, hinst, NULL);
+    sol_utf8_to_utf16((title != NULL) ? title : "SolsticeSFG", (size_t)-1, wtitle, 256u);
+    win->hwnd = CreateWindowExW(0, SOL__WIN32_CLASS_NAME, (LPCWSTR)wtitle, style, CW_USEDEFAULT,
+                                CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top, NULL, NULL,
+                                hinst, NULL);
     if (win->hwnd == NULL) {
         free(win);
         return NULL;
     }
 
-    SetWindowLongPtrA(win->hwnd, GWLP_USERDATA, (LONG_PTR)(uintptr_t)win);
+    SetWindowLongPtrW(win->hwnd, GWLP_USERDATA, (LONG_PTR)(uintptr_t)win);
     if (!sol__win32_resize_dib(win, width, height)) {
         DestroyWindow(win->hwnd);
         free(win);
@@ -292,7 +389,7 @@ void sol_window_destroy(sol_window_t *win) {
     }
     sol__win32_free_dib(win);
     if (win->hwnd != NULL && !win->destroyed) {
-        SetWindowLongPtrA(win->hwnd, GWLP_USERDATA, 0);
+        SetWindowLongPtrW(win->hwnd, GWLP_USERDATA, 0);
         DestroyWindow(win->hwnd);
     }
     free(win);
@@ -300,7 +397,16 @@ void sol_window_destroy(sol_window_t *win) {
 
 void sol_window_set_title(sol_window_t *win, const char *title) {
     if (win != NULL && win->hwnd != NULL && title != NULL) {
-        SetWindowTextA(win->hwnd, title);
+        uint16_t wtitle[256];
+        sol_utf8_to_utf16(title, (size_t)-1, wtitle, 256u);
+        SetWindowTextW(win->hwnd, (LPCWSTR)wtitle);
+    }
+}
+
+void sol_window_set_paint_cb(sol_window_t *win, sol_paint_fn cb, void *user_data) {
+    if (win != NULL) {
+        win->paint_cb = cb;
+        win->paint_user = user_data;
     }
 }
 
@@ -312,9 +418,9 @@ bool sol_window_poll_event(sol_window_t *win, sol_event_t *out_ev) {
     }
 
     if (win->q_head == win->q_tail) {
-        while (PeekMessageA(&msg, NULL, 0u, 0u, PM_REMOVE)) {
+        while (PeekMessageW(&msg, NULL, 0u, 0u, PM_REMOVE)) {
             TranslateMessage(&msg);
-            DispatchMessageA(&msg);
+            DispatchMessageW(&msg);
         }
     }
 
@@ -363,6 +469,72 @@ void sol_window_present_rect(sol_window_t *win, sol_rect_t dirty) {
     if (hdc != NULL) {
         BitBlt(hdc, r.x, r.y, r.w, r.h, win->mem_dc, r.x, r.y, SRCCOPY);
         ReleaseDC(win->hwnd, hdc);
+    }
+}
+
+size_t sol_window_get_clipboard(sol_window_t *win, char *dst, size_t dst_cap) {
+    HANDLE hdata;
+    const uint16_t *wstr;
+    size_t len = 0u;
+
+    if (dst == NULL || dst_cap == 0u) {
+        return 0u;
+    }
+    dst[0] = '\0';
+    if (!OpenClipboard((win != NULL) ? win->hwnd : NULL)) {
+        return 0u;
+    }
+
+    hdata = GetClipboardData(CF_UNICODETEXT);
+    if (hdata != NULL) {
+        wstr = (const uint16_t *)GlobalLock(hdata);
+        if (wstr != NULL) {
+            size_t wlen = 0u;
+            while (wstr[wlen] != 0u) {
+                wlen++;
+            }
+            len = sol_utf16_to_utf8(wstr, wlen, dst, dst_cap);
+            if (len >= dst_cap) {
+                len = dst_cap - 1u;
+            }
+            GlobalUnlock(hdata);
+        }
+    }
+    CloseClipboard();
+    return len;
+}
+
+void sol_window_set_clipboard(sol_window_t *win, const char *utf8, size_t byte_len) {
+    size_t u16_len;
+    HGLOBAL hmem;
+    uint16_t *wbuf;
+
+    if (utf8 == NULL) {
+        return;
+    }
+    u16_len = sol_utf8_to_utf16(utf8, byte_len, NULL, 0u);
+    hmem = GlobalAlloc(GMEM_MOVEABLE, (u16_len + 1u) * sizeof(uint16_t));
+    if (hmem == NULL) {
+        return;
+    }
+
+    wbuf = (uint16_t *)GlobalLock(hmem);
+    if (wbuf == NULL) {
+        GlobalFree(hmem);
+        return;
+    }
+    sol_utf8_to_utf16(utf8, byte_len, wbuf, u16_len + 1u);
+    wbuf[u16_len] = 0u;
+    GlobalUnlock(hmem);
+
+    if (OpenClipboard((win != NULL) ? win->hwnd : NULL)) {
+        EmptyClipboard();
+        if (SetClipboardData(CF_UNICODETEXT, hmem) == NULL) {
+            GlobalFree(hmem);
+        }
+        CloseClipboard();
+    } else {
+        GlobalFree(hmem);
     }
 }
 

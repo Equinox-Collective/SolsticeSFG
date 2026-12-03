@@ -258,21 +258,50 @@ void sol_draw_box_shadow(sol_surface_t *surf, sol_rect_t rect, int32_t corner_ra
     blur_fp8 = (int64_t)blur * 256;
 
     {
-        int32_t core_x0 = box.x + SOL_MAX(rad, blur);
-        int32_t core_x1 = box.x + box.w - 1 - SOL_MAX(rad, blur);
-        int32_t core_y0 = box.y + SOL_MAX(rad, blur);
-        int32_t core_y1 = box.y + box.h - 1 - SOL_MAX(rad, blur);
+        int32_t edge_pad = SOL_MAX(rad, blur);
+        int32_t core_x0 = box.x + edge_pad;
+        int32_t core_x1 = box.x + box.w - 1 - edge_pad;
+        int32_t core_y0 = box.y + edge_pad;
+        int32_t core_y1 = box.y + box.h - 1 - edge_pad;
+        uint32_t base_a = SOL_COLOR_A(color);
+        uint32_t rgb = color & 0x00FFFFFFu;
         int32_t row;
         int32_t col;
 
         for (row = clip_r.y; row < clip_r.y + clip_r.h; ++row) {
             bool in_core_y = (core_x0 <= core_x1) && (row >= core_y0 && row <= core_y1);
+            int32_t mid_span_x0 = SOL_MAX(core_x0, clip_r.x);
+            int32_t mid_span_x1 = SOL_MIN(core_x1, clip_r.x + clip_r.w - 1);
 
             for (col = clip_r.x; col < clip_r.x + clip_r.w; ++col) {
-                if (in_core_y && col == core_x0) {
-                    int32_t span_end = SOL_MIN(core_x1, clip_r.x + clip_r.w - 1);
-                    sol__hline_solid_clipped(surf, core_x0, span_end, row, color);
-                    col = span_end;
+                /* Fast horizontal span across straight top/center/bottom regions (zero sqrt!) */
+                if (core_x0 <= core_x1 && col == mid_span_x0 && mid_span_x0 <= mid_span_x1) {
+                    if (in_core_y) {
+                        sol__hline_solid_clipped(surf, mid_span_x0, mid_span_x1, row, color);
+                    } else {
+                        int32_t sd = sol__sdf_rounded_box_fp8(col, row, box.x, box.y, box.x + box.w,
+                                                              box.y + box.h, rad);
+                        if (sd <= -blur_fp8) {
+                            sol__hline_solid_clipped(surf, mid_span_x0, mid_span_x1, row, color);
+                        } else if (sd < blur_fp8) {
+                            uint64_t t256 =
+                                (uint64_t)((blur_fp8 - sd) * 256) / (uint64_t)(2 * blur_fp8);
+                            uint64_t smooth;
+                            uint8_t cov;
+                            uint32_t sa;
+                            if (t256 > 256u) {
+                                t256 = 256u;
+                            }
+                            smooth = (t256 * t256 * (768u - 2u * t256)) >> 16;
+                            cov = (smooth >= 255u) ? 255u : (uint8_t)smooth;
+                            sa = sol__div255(base_a * (uint32_t)cov);
+                            if (sa > 0u) {
+                                sol__hline_solid_clipped(surf, mid_span_x0, mid_span_x1, row,
+                                                         rgb | (sa << 24));
+                            }
+                        }
+                    }
+                    col = mid_span_x1;
                     continue;
                 }
 
@@ -282,15 +311,15 @@ void sol_draw_box_shadow(sol_surface_t *surf, sol_rect_t rect, int32_t corner_ra
                     if (sd <= -blur_fp8) {
                         sol__plot_cov(surf, col, row, color, 255u);
                     } else if (sd < blur_fp8) {
-                        /* Smooth cubic S-curve falloff across [-blur, +blur] */
                         uint64_t t256 =
                             (uint64_t)((blur_fp8 - sd) * 256) / (uint64_t)(2 * blur_fp8);
+                        uint64_t smooth;
                         if (t256 > 256u) {
                             t256 = 256u;
                         }
-                        uint64_t smooth = (t256 * t256 * (768u - 2u * t256)) >> 16;
-                        uint8_t cov = (smooth >= 255u) ? 255u : (uint8_t)smooth;
-                        sol__plot_cov(surf, col, row, color, cov);
+                        smooth = (t256 * t256 * (768u - 2u * t256)) >> 16;
+                        sol__plot_cov(surf, col, row, color,
+                                      (smooth >= 255u) ? 255u : (uint8_t)smooth);
                     }
                 }
             }

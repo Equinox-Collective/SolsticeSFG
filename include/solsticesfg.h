@@ -803,4 +803,345 @@ SOL_API sol_rect_t sol_text_cursor_rect(sol_font_t *font, const char *utf8, size
                                         const sol_text_style_t *style, int32_t max_width,
                                         sol_text_wrap_t wrap, size_t byte_cursor);
 
+/* ============================================================================
+ * Phase 6.1: Tree-Based Flexbox Layout Engine (sol_layout.c)
+ * ============================================================================ */
+
+typedef enum sol_layout_dir { SOL_DIR_ROW = 0, SOL_DIR_COL } sol_layout_dir_t;
+
+typedef enum sol_dim_kind {
+    SOL_DIM_AUTO = 0, /* Fit content / intrinsic size */
+    SOL_DIM_PX,       /* Fixed pixels */
+    SOL_DIM_GROW,     /* Expand proportionally to share remaining space */
+    SOL_DIM_PCT       /* Percentage (0..100) of parent content box */
+} sol_dim_kind_t;
+
+typedef struct sol_dim {
+    sol_dim_kind_t kind;
+    int32_t val;
+} sol_dim_t;
+
+#define SOL_AUTO() ((sol_dim_t){SOL_DIM_AUTO, 0})
+#define SOL_PX(v) ((sol_dim_t){SOL_DIM_PX, (v)})
+#define SOL_GROW(w) ((sol_dim_t){SOL_DIM_GROW, (w) > 0 ? (w) : 1})
+#define SOL_PCT(p) ((sol_dim_t){SOL_DIM_PCT, (p)})
+
+typedef enum sol_main_align {
+    SOL_MAIN_START = 0,
+    SOL_MAIN_CENTER,
+    SOL_MAIN_END,
+    SOL_MAIN_SPACE_BETWEEN,
+    SOL_MAIN_SPACE_AROUND
+} sol_main_align_t;
+
+typedef enum sol_cross_align {
+    SOL_CROSS_START = 0,
+    SOL_CROSS_CENTER,
+    SOL_CROSS_END,
+    SOL_CROSS_STRETCH
+} sol_cross_align_t;
+
+typedef struct sol_padding {
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+    int32_t left;
+} sol_padding_t;
+
+#define SOL_PAD(t, r, b, l) ((sol_padding_t){(t), (r), (b), (l)})
+#define SOL_PAD_ALL(v) ((sol_padding_t){(v), (v), (v), (v)})
+
+typedef struct sol_layout_style {
+    sol_layout_dir_t dir;
+    sol_dim_t width;
+    sol_dim_t height;
+    int32_t min_w;
+    int32_t min_h;
+    int32_t max_w; /* 0 = unlimited */
+    int32_t max_h; /* 0 = unlimited */
+    sol_padding_t pad;
+    int32_t gap;
+    sol_main_align_t main_align;
+    sol_cross_align_t cross_align;
+
+    bool floating; /* Positioned relative to parent via float_x / float_y */
+    int32_t float_x;
+    int32_t float_y;
+    bool hidden; /* Excluded from layout & hit-testing */
+} sol_layout_style_t;
+
+typedef struct sol_node sol_node_t;
+
+typedef void (*sol_node_measure_fn)(sol_node_t *node, int32_t avail_w, int32_t avail_h,
+                                    int32_t *out_w, int32_t *out_h);
+
+struct sol_node {
+    sol_node_t *parent;
+    sol_node_t *first_child;
+    sol_node_t *last_child;
+    sol_node_t *next_sibling;
+    sol_node_t *prev_sibling;
+
+    sol_layout_style_t style;
+    int32_t intrinsic_w;
+    int32_t intrinsic_h;
+    sol_node_measure_fn measure;
+    void *user_data;
+
+    /* Computed output coordinates in surface space */
+    sol_rect_t rect;
+    sol_rect_t content_rect;
+    int32_t resolved_w;
+    int32_t resolved_h;
+};
+
+SOL_API sol_layout_style_t sol_layout_style_default(void);
+SOL_API void sol_node_init(sol_node_t *node);
+SOL_API void sol_node_add_child(sol_node_t *parent, sol_node_t *child);
+SOL_API void sol_node_remove(sol_node_t *node);
+
+SOL_API void sol_layout_compute(sol_node_t *root, sol_rect_t bounds);
+SOL_API sol_node_t *sol_node_hit_test(sol_node_t *root, int32_t x, int32_t y);
+
+/* ============================================================================
+ * Phase 6.2: Tree-Based UI Toolkit & Widgets (sol_ui.c)
+ * ============================================================================ */
+
+typedef enum sol_key {
+    SOL_KEY_NONE = 0,
+    SOL_KEY_BACKSPACE = 256,
+    SOL_KEY_DELETE,
+    SOL_KEY_ENTER,
+    SOL_KEY_TAB,
+    SOL_KEY_ESCAPE,
+    SOL_KEY_LEFT,
+    SOL_KEY_RIGHT,
+    SOL_KEY_UP,
+    SOL_KEY_DOWN,
+    SOL_KEY_HOME,
+    SOL_KEY_END,
+    SOL_KEY_A,
+    SOL_KEY_C,
+    SOL_KEY_V,
+    SOL_KEY_X
+} sol_key_t;
+
+enum sol_key_mods { SOL_MOD_SHIFT = 1u << 0, SOL_MOD_CTRL = 1u << 1, SOL_MOD_ALT = 1u << 2 };
+
+enum sol_mouse_mask { SOL_BTN_LEFT = 1u << 0, SOL_BTN_RIGHT = 1u << 1, SOL_BTN_MIDDLE = 1u << 2 };
+
+typedef struct sol_input {
+    int32_t mouse_x;
+    int32_t mouse_y;
+    int32_t wheel_y; /* +1 up, -1 down */
+    uint32_t mouse_down;
+    uint32_t mouse_pressed;
+    uint32_t mouse_released;
+
+    sol_key_t key_pressed;
+    uint32_t key_mods;
+
+    char text_utf8[32];
+    uint8_t text_len;
+    uint64_t now_ms;
+} sol_input_t;
+
+typedef struct sol_theme {
+    sol_color_t bg;
+    sol_color_t panel_bg;
+    sol_color_t panel_border;
+    sol_color_t widget_bg;
+    sol_color_t widget_hover;
+    sol_color_t widget_press;
+    sol_color_t accent;
+    sol_color_t accent_hover;
+    sol_color_t accent_press;
+    sol_color_t text;
+    sol_color_t text_muted;
+    sol_color_t input_bg;
+    sol_color_t selection_bg;
+    sol_color_t shadow;
+    int32_t radius;
+    int32_t font_size;
+} sol_theme_t;
+
+typedef enum sol_widget_kind {
+    SOL_WIDGET_BOX = 0,
+    SOL_WIDGET_LABEL,
+    SOL_WIDGET_BUTTON,
+    SOL_WIDGET_CHECKBOX,
+    SOL_WIDGET_TOGGLE,
+    SOL_WIDGET_SLIDER,
+    SOL_WIDGET_PROGRESS,
+    SOL_WIDGET_TEXT_INPUT,
+    SOL_WIDGET_SCROLL,
+    SOL_WIDGET_WINDOW,
+    SOL_WIDGET_SEPARATOR,
+    SOL_WIDGET_MENU,
+    SOL_WIDGET_DOCK,
+    SOL_WIDGET_WORKSPACES,
+    SOL_WIDGET_TRAY_ICON,
+    SOL_WIDGET_RADIO,
+    SOL_WIDGET_TABS,
+    SOL_WIDGET_MODAL
+} sol_widget_kind_t;
+
+typedef struct sol_widget sol_widget_t;
+
+struct sol_widget {
+    sol_node_t node; /* Must remain first member (embedded intrusive tree node) */
+    sol_widget_kind_t kind;
+    sol_font_t *font;
+
+    /* Common visual overrides (0 = inherit from theme) */
+    sol_color_t bg_color;
+    sol_color_t border_color;
+    sol_color_t text_color;
+    int32_t border_px;
+    int32_t radius; /* -1 = use theme->radius */
+    int32_t blur_radius;
+    bool has_shadow;
+
+    /* Text / Label / Button / Window title */
+    const char *text;
+    const char *placeholder;
+    int32_t font_size; /* 0 = use theme->font_size */
+    sol_text_align_t text_align;
+    sol_text_wrap_t text_wrap;
+    uint32_t text_flags;
+
+    /* Interactive states (updated each sol_ui_step) */
+    bool disabled;
+    bool hovered;
+    bool pressed;
+    bool focused;
+    bool clicked;   /* 1-frame edge on button/checkbox/toggle/window-close */
+    bool changed;   /* 1-frame edge when value/text/checked changes */
+    bool submitted; /* 1-frame edge on Enter inside TextInput */
+
+    /* Checkbox / Toggle */
+    bool checked;
+    uint8_t anim_t; /* 0..255 smooth transition */
+
+    /* Slider / ProgressBar */
+    int32_t min_val;
+    int32_t max_val;
+    int32_t value;
+
+    /* TextInput (caller-owned UTF-8 buffer, zero heap malloc) */
+    char *input_buf;
+    size_t input_cap;
+    size_t input_len;
+    size_t cursor_byte;
+    size_t sel_anchor;
+    size_t sel_active;
+
+    /* Scroll container */
+    int32_t scroll_y;
+    int32_t content_h;
+
+    /* Draggable floating Window */
+    bool closed;
+    bool dragging;
+    int32_t drag_off_x;
+    int32_t drag_off_y;
+
+    /* Button accent style */
+    bool primary;
+    /* Tooltip & DE-specific fields (Resize, Workspaces, Tray Icon) */
+    const char *tooltip;
+    bool resizable;
+    bool resizing;
+    uint8_t resize_mask; /* bit 0 = right edge, bit 1 = bottom edge */
+    int32_t ws_count;
+    int32_t active_ws;
+    uint32_t occupied_mask;
+    const sol_surface_t *icon;
+    sol_color_t badge_color;
+    /* Radio, Tabs & Modal */
+    int32_t group_id;
+    const char *const *tab_labels;
+    int32_t tab_count;
+    int32_t active_tab;
+    bool close_on_backdrop;
+};
+
+typedef size_t (*sol_clipboard_get_fn)(void *user_data, char *dst, size_t dst_cap);
+typedef void (*sol_clipboard_set_fn)(void *user_data, const char *utf8, size_t byte_len);
+
+typedef struct sol_ui_ctx {
+    sol_font_t *font;
+    sol_theme_t theme;
+    sol_widget_t *hot;
+    sol_widget_t *active;
+    sol_widget_t *focused;
+    int32_t prev_mouse_x;
+    int32_t prev_mouse_y;
+    uint64_t now_ms;
+    sol_widget_t *prev_hot;
+    uint64_t hover_since_ms;
+    int32_t snap_zone; /* 0=none, 1=left half, 2=right half, 3=maximize */
+    sol_rect_t snap_preview_rect;
+    sol_rect_t root_bounds;
+    uint64_t last_click_ms;
+    int32_t last_click_x;
+    int32_t last_click_y;
+    uint8_t click_streak;
+
+    sol_clipboard_get_fn clipboard_get;
+    sol_clipboard_set_fn clipboard_set;
+    void *clipboard_user;
+} sol_ui_ctx_t;
+
+/* Built-in Themes */
+SOL_API sol_theme_t sol_theme_dark(void);
+SOL_API sol_theme_t sol_theme_light(void);
+SOL_API sol_theme_t sol_theme_equinox(void);
+
+/* UI Lifecycle */
+SOL_API void sol_ui_init(sol_ui_ctx_t *ctx, sol_font_t *font, const sol_theme_t *theme);
+SOL_API void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
+                         const sol_input_t *input);
+SOL_API void sol_ui_render(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_surface_t *surf);
+
+/* Declarative Tree Widget Initializers */
+SOL_API void sol_ui_box(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
+SOL_API void sol_ui_label(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                          const char *text);
+SOL_API void sol_ui_button(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           const char *label);
+SOL_API void sol_ui_checkbox(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                             const char *label, bool checked);
+SOL_API void sol_ui_toggle(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           const char *label, bool checked);
+SOL_API void sol_ui_slider(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           int32_t min_val, int32_t max_val, int32_t value);
+SOL_API void sol_ui_progress(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                             int32_t min_val, int32_t max_val, int32_t value);
+SOL_API void sol_ui_input(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, char *buf,
+                          size_t cap, const char *placeholder);
+SOL_API void sol_ui_scroll(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
+SOL_API void sol_ui_window(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           const char *title, sol_rect_t initial_rect);
+SOL_API void sol_ui_separator(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
+
+SOL_API void sol_ui_menu(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, int32_t x,
+                         int32_t y, int32_t width);
+SOL_API void sol_ui_dock(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                         sol_layout_dir_t dir);
+SOL_API void sol_ui_workspaces(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                               int32_t count, int32_t active_ws);
+SOL_API void sol_ui_tray_icon(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                              const sol_surface_t *icon, const char *tooltip);
+
+SOL_API void sol_ui_set_clipboard(sol_ui_ctx_t *ctx, sol_clipboard_get_fn get_fn,
+                                  sol_clipboard_set_fn set_fn, void *user_data);
+
+SOL_API void sol_ui_radio(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                          const char *label, int32_t group_id, bool checked);
+SOL_API void sol_ui_tabs(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                         const char *const *labels, int32_t count, int32_t active_tab);
+SOL_API void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                          const char *title, int32_t width, int32_t height);
+
 #endif /* SOLSTICESFG_H */

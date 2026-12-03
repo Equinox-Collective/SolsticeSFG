@@ -378,20 +378,21 @@ static void render_scene_aim_test(sol_surface_t *surf, aim_state_t *aim, int32_t
 
 static void draw_topbar(sol_surface_t *surf, int32_t active_tab, int32_t mouse_x, int32_t mouse_y) {
     int32_t i;
-    sol_color_t tab_colors[7] = {SOL_RGB(90, 140, 255),  SOL_RGB(255, 110, 120),
+    sol_color_t tab_colors[8] = {SOL_RGB(90, 140, 255),  SOL_RGB(255, 110, 120),
                                  SOL_RGB(70, 210, 160),  SOL_RGB(255, 185, 60),
                                  SOL_RGB(185, 110, 255), SOL_RGB(80, 235, 120),
-                                 SOL_RGB(255, 125, 200)};
+                                 SOL_RGB(255, 125, 200), SOL_RGB(145, 95, 255)};
 
     sol_fill_rect(surf, SOL_RECT(0, 0, surf->width, 52), SOL_ARGB(235, 18, 20, 32));
     sol_draw_hline(surf, 0, 52, surf->width, SOL_ARGB(90, 255, 255, 255));
 
-    for (i = 0; i < 7; ++i) {
-        sol_rect_t tab = SOL_RECT(12 + i * 110, 10, 100, 32);
+    for (i = 0; i < 8; ++i) {
+        sol_rect_t tab = SOL_RECT(12 + i * 98, 10, 90, 32);
         bool hovered = sol_rect_contains_point(tab, mouse_x, mouse_y);
         bool active = (i == active_tab);
         sol_color_t bg =
             active ? tab_colors[i] : (hovered ? SOL_RGB(52, 58, 84) : SOL_RGB(34, 38, 56));
+        int32_t cx = tab.x + 45;
 
         sol_fill_rounded_rect_aa(surf, tab, 8, bg);
         if (active) {
@@ -399,32 +400,37 @@ static void draw_topbar(sol_surface_t *surf, int32_t active_tab, int32_t mouse_x
         }
 
         if (i == 0) {
-            sol_fill_circle_aa(surf, tab.x + 50, tab.y + 16, 7, SOL_COLOR_WHITE);
+            sol_fill_circle_aa(surf, cx, tab.y + 16, 7, SOL_COLOR_WHITE);
         } else if (i == 1) {
-            sol_fill_circle_aa(surf, tab.x + 45, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
-            sol_fill_circle_aa(surf, tab.x + 55, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
+            sol_fill_circle_aa(surf, cx - 5, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
+            sol_fill_circle_aa(surf, cx + 5, tab.y + 16, 6, SOL_ARGB(190, 255, 255, 255));
         } else if (i == 2) {
-            sol_fill_rect_gradient_h(surf, SOL_RECT(tab.x + 32, tab.y + 10, 36, 12),
-                                     SOL_COLOR_WHITE, SOL_RGB(40, 40, 80));
+            sol_fill_rect_gradient_h(surf, SOL_RECT(cx - 18, tab.y + 10, 36, 12), SOL_COLOR_WHITE,
+                                     SOL_RGB(40, 40, 80));
         } else if (i == 3) {
-            sol_draw_rect(surf, SOL_RECT(tab.x + 38, tab.y + 9, 24, 14), SOL_COLOR_WHITE);
-            sol_fill_rect(surf, SOL_RECT(tab.x + 43, tab.y + 13, 14, 6), SOL_COLOR_WHITE);
+            sol_draw_rect(surf, SOL_RECT(cx - 12, tab.y + 9, 24, 14), SOL_COLOR_WHITE);
+            sol_fill_rect(surf, SOL_RECT(cx - 7, tab.y + 13, 14, 6), SOL_COLOR_WHITE);
         } else if (i == 4) {
-            sol_fill_rounded_rect_aa(surf, SOL_RECT(tab.x + 36, tab.y + 8, 28, 16), 4,
+            sol_fill_rounded_rect_aa(surf, SOL_RECT(cx - 14, tab.y + 8, 28, 16), 4,
                                      SOL_ARGB(150, 255, 255, 255));
-            sol_draw_rounded_rect_aa(surf, SOL_RECT(tab.x + 36, tab.y + 8, 28, 16), 4, 1,
+            sol_draw_rounded_rect_aa(surf, SOL_RECT(cx - 14, tab.y + 8, 28, 16), 4, 1,
                                      SOL_COLOR_WHITE);
         } else if (i == 5) {
-            sol_draw_circle_aa(surf, tab.x + 50, tab.y + 16, 7, 2, SOL_COLOR_WHITE);
-            sol_draw_line(surf, tab.x + 40, tab.y + 16, tab.x + 60, tab.y + 16, SOL_COLOR_WHITE);
-            sol_draw_line(surf, tab.x + 50, tab.y + 6, tab.x + 50, tab.y + 26, SOL_COLOR_WHITE);
+            sol_draw_circle_aa(surf, cx, tab.y + 16, 7, 2, SOL_COLOR_WHITE);
+            sol_draw_line(surf, cx - 10, tab.y + 16, cx + 10, tab.y + 16, SOL_COLOR_WHITE);
+            sol_draw_line(surf, cx, tab.y + 6, cx, tab.y + 26, SOL_COLOR_WHITE);
+        } else if (i == 6) {
+            sol_draw_line_thick_aa(surf, cx - 8, tab.y + 24, cx, tab.y + 8, 2, SOL_CAP_ROUND,
+                                   SOL_COLOR_WHITE);
+            sol_draw_line_thick_aa(surf, cx, tab.y + 8, cx + 8, tab.y + 24, 2, SOL_CAP_ROUND,
+                                   SOL_COLOR_WHITE);
+            sol_draw_line_aa(surf, cx - 5, tab.y + 19, cx + 5, tab.y + 19, SOL_COLOR_WHITE);
         } else {
-            /* Tab 7: 'A' glyph icon for Typography */
-            sol_draw_line_thick_aa(surf, tab.x + 42, tab.y + 24, tab.x + 50, tab.y + 8, 2,
-                                   SOL_CAP_ROUND, SOL_COLOR_WHITE);
-            sol_draw_line_thick_aa(surf, tab.x + 50, tab.y + 8, tab.x + 58, tab.y + 24, 2,
-                                   SOL_CAP_ROUND, SOL_COLOR_WHITE);
-            sol_draw_line_aa(surf, tab.x + 45, tab.y + 19, tab.x + 55, tab.y + 19, SOL_COLOR_WHITE);
+            /* Tab 8: UI grid/sliders icon */
+            sol_draw_rounded_rect_aa(surf, SOL_RECT(cx - 14, tab.y + 7, 28, 18), 4, 1,
+                                     SOL_COLOR_WHITE);
+            sol_fill_rect(surf, SOL_RECT(cx - 10, tab.y + 11, 20, 3), SOL_COLOR_WHITE);
+            sol_fill_rect(surf, SOL_RECT(cx - 10, tab.y + 17, 12, 4), SOL_COLOR_WHITE);
         }
     }
 }
@@ -829,20 +835,317 @@ static void render_scene_typography(sol_surface_t *surf, txt_showcase_state_t *t
     }
 }
 
+/* ============================================================================
+ * Scene 8: Ultimate UI & Layout Tree Stress-Test (All Widgets Live)
+ * ============================================================================ */
+
+#define UI_SCROLL_ITEMS 24
+
+typedef struct ui_test_state {
+    sol_ui_ctx_t ctx;
+    sol_widget_t root;
+    sol_widget_t left_col;
+    sol_widget_t right_col;
+
+    /* Theme switcher */
+    sol_widget_t theme_row;
+    sol_widget_t btn_dark;
+    sol_widget_t btn_light;
+    sol_widget_t btn_equinox;
+
+    /* Controls */
+    sol_widget_t lbl_title;
+    sol_widget_t sep1;
+    sol_widget_t tog_blur;
+    sol_widget_t chk_shadow;
+    sol_widget_t lbl_slider;
+    sol_widget_t sld_value;
+    sol_widget_t prg_bar;
+    sol_widget_t inp_text;
+    sol_widget_t btn_row;
+    sol_widget_t btn_inc;
+    sol_widget_t btn_reopen;
+    sol_widget_t lbl_status;
+
+    /* Scroll container stress test */
+    sol_widget_t lbl_scroll_hdr;
+    sol_widget_t scroll_box;
+    sol_widget_t scroll_btns[UI_SCROLL_ITEMS];
+    char scroll_btn_txt[UI_SCROLL_ITEMS][32];
+
+    /* Floating draggable window */
+    sol_widget_t float_win;
+    sol_widget_t win_lbl;
+    sol_widget_t win_btn;
+    sol_widget_t win_tog;
+
+    char input_buf[128];
+    char slider_txt[48];
+    char status_txt[96];
+    char inc_txt[32];
+    uint32_t clicks;
+    uint32_t submits;
+    int active_theme;
+} ui_test_state_t;
+
+static size_t sb_clip_get(void *user_data, char *dst, size_t dst_cap) {
+    return sol_window_get_clipboard((sol_window_t *)user_data, dst, dst_cap);
+}
+
+static void sb_clip_set(void *user_data, const char *utf8, size_t byte_len) {
+    sol_window_set_clipboard((sol_window_t *)user_data, utf8, byte_len);
+}
+
+static void ui_test_init(ui_test_state_t *ut, sol_font_t *font) {
+    sol_theme_t th = sol_theme_equinox();
+    int i;
+
+    memset(ut, 0, sizeof(*ut));
+    ut->active_theme = 2;
+    snprintf(ut->input_buf, sizeof(ut->input_buf), "Type UTF-8 here!");
+    snprintf(ut->slider_txt, sizeof(ut->slider_txt), "Blur & Progress: 45%%");
+    snprintf(ut->status_txt, sizeof(ut->status_txt), "Clicks: 0 | Enters: 0 | Scroll items: %d",
+             UI_SCROLL_ITEMS);
+    snprintf(ut->inc_txt, sizeof(ut->inc_txt), "Click +1");
+
+    sol_ui_init(&ut->ctx, font, &th);
+
+    /* Root container: 2 equal columns */
+    sol_ui_box(&ut->ctx, &ut->root, NULL);
+    ut->root.node.style.dir = SOL_DIR_ROW;
+    ut->root.node.style.pad = SOL_PAD_ALL(16);
+    ut->root.node.style.gap = 16;
+    ut->root.node.style.cross_align = SOL_CROSS_STRETCH;
+    ut->root.bg_color = SOL_COLOR_TRANSPARENT;
+    ut->root.border_px = 0;
+
+    /* Left column */
+    sol_ui_box(&ut->ctx, &ut->left_col, &ut->root);
+    ut->left_col.node.style.width = SOL_GROW(1);
+    ut->left_col.node.style.cross_align = SOL_CROSS_STRETCH;
+    ut->left_col.has_shadow = true;
+
+    sol_ui_label(&ut->ctx, &ut->lbl_title, &ut->left_col, "Tree UI & Flexbox Stress Test");
+    ut->lbl_title.font_size = 20;
+    ut->lbl_title.text_flags = SOL_TEXT_BOLD;
+
+    sol_ui_box(&ut->ctx, &ut->theme_row, &ut->left_col);
+    ut->theme_row.node.style.dir = SOL_DIR_ROW;
+    ut->theme_row.node.style.pad = SOL_PAD_ALL(0);
+    ut->theme_row.node.style.gap = 8;
+    ut->theme_row.bg_color = SOL_COLOR_TRANSPARENT;
+    ut->theme_row.border_px = 0;
+
+    sol_ui_button(&ut->ctx, &ut->btn_dark, &ut->theme_row, "Dark");
+    ut->btn_dark.node.style.width = SOL_GROW(1);
+    sol_ui_button(&ut->ctx, &ut->btn_light, &ut->theme_row, "Light");
+    ut->btn_light.node.style.width = SOL_GROW(1);
+    sol_ui_button(&ut->ctx, &ut->btn_equinox, &ut->theme_row, "Equinox");
+    ut->btn_equinox.node.style.width = SOL_GROW(1);
+    ut->btn_equinox.primary = true;
+
+    sol_ui_separator(&ut->ctx, &ut->sep1, &ut->left_col);
+
+    sol_ui_toggle(&ut->ctx, &ut->tog_blur, &ut->left_col, "Enable Window Glass Blur", true);
+    sol_ui_checkbox(&ut->ctx, &ut->chk_shadow, &ut->left_col, "Enable Drop Shadows", true);
+
+    sol_ui_label(&ut->ctx, &ut->lbl_slider, &ut->left_col, ut->slider_txt);
+    sol_ui_slider(&ut->ctx, &ut->sld_value, &ut->left_col, 0, 100, 45);
+    sol_ui_progress(&ut->ctx, &ut->prg_bar, &ut->left_col, 0, 100, 45);
+
+    sol_ui_input(&ut->ctx, &ut->inp_text, &ut->left_col, ut->input_buf, sizeof(ut->input_buf),
+                 "Placeholder...");
+
+    sol_ui_box(&ut->ctx, &ut->btn_row, &ut->left_col);
+    ut->btn_row.node.style.dir = SOL_DIR_ROW;
+    ut->btn_row.node.style.pad = SOL_PAD_ALL(0);
+    ut->btn_row.node.style.gap = 8;
+    ut->btn_row.bg_color = SOL_COLOR_TRANSPARENT;
+    ut->btn_row.border_px = 0;
+
+    sol_ui_button(&ut->ctx, &ut->btn_inc, &ut->btn_row, ut->inc_txt);
+    ut->btn_inc.primary = true;
+    ut->btn_inc.node.style.width = SOL_GROW(1);
+    sol_ui_button(&ut->ctx, &ut->btn_reopen, &ut->btn_row, "Show Window");
+    ut->btn_reopen.node.style.width = SOL_GROW(1);
+
+    sol_ui_label(&ut->ctx, &ut->lbl_status, &ut->left_col, ut->status_txt);
+
+    /* Right column: 24-item ScrollBox stress test */
+    sol_ui_box(&ut->ctx, &ut->right_col, &ut->root);
+    ut->right_col.node.style.width = SOL_GROW(1);
+    ut->right_col.node.style.cross_align = SOL_CROSS_STRETCH;
+    ut->right_col.has_shadow = true;
+
+    sol_ui_label(&ut->ctx, &ut->lbl_scroll_hdr, &ut->right_col,
+                 "ScrollBox (Wheel + Clip + Hit-Test)");
+    ut->lbl_scroll_hdr.font_size = 18;
+    ut->lbl_scroll_hdr.text_flags = SOL_TEXT_BOLD;
+
+    sol_ui_scroll(&ut->ctx, &ut->scroll_box, &ut->right_col);
+    ut->scroll_box.node.style.height = SOL_GROW(1);
+    ut->scroll_box.node.style.cross_align = SOL_CROSS_STRETCH;
+
+    for (i = 0; i < UI_SCROLL_ITEMS; ++i) {
+        snprintf(ut->scroll_btn_txt[i], sizeof(ut->scroll_btn_txt[i]), "Scroll Item #%02d", i + 1);
+        sol_ui_button(&ut->ctx, &ut->scroll_btns[i], &ut->scroll_box, ut->scroll_btn_txt[i]);
+    }
+
+    /* Floating draggable glass window */
+    sol_ui_window(&ut->ctx, &ut->float_win, &ut->root, "Floating Glass Window",
+                  SOL_RECT(450, 240, 280, 180));
+    ut->float_win.blur_radius = 8;
+    ut->float_win.node.style.cross_align = SOL_CROSS_STRETCH;
+
+    sol_ui_label(&ut->ctx, &ut->win_lbl, &ut->float_win,
+                 "Drag my titlebar anywhere or hit X to close!");
+    sol_ui_toggle(&ut->ctx, &ut->win_tog, &ut->float_win, "Sync Progress Boost", false);
+    sol_ui_button(&ut->ctx, &ut->win_btn, &ut->float_win, "Reset Counter");
+    ut->win_btn.primary = true;
+}
+
+static void ui_test_step_and_render(sol_surface_t *surf, ui_test_state_t *ut,
+                                    const sol_input_t *input) {
+    int i;
+    sol_rect_t bounds = SOL_RECT(0, 53, surf->width, surf->height - 53);
+
+    /* Colorful animated backdrop so glass blur & shadows shine */
+    sol_fill_rect_gradient_4(surf, bounds, SOL_RGB(18, 28, 72), SOL_RGB(120, 35, 95),
+                             SOL_RGB(45, 95, 130), SOL_RGB(18, 55, 78));
+    sol_fill_circle_aa(surf, 580, 320, 110, SOL_ARGB(140, 255, 110, 80));
+    sol_fill_circle_aa(surf, 260, 200, 90, SOL_ARGB(110, 80, 220, 180));
+
+    sol_ui_step(&ut->ctx, &ut->root, bounds, input);
+
+    if (ut->btn_dark.clicked) {
+        ut->ctx.theme = sol_theme_dark();
+        ut->active_theme = 0;
+    } else if (ut->btn_light.clicked) {
+        ut->ctx.theme = sol_theme_light();
+        ut->active_theme = 1;
+    } else if (ut->btn_equinox.clicked) {
+        ut->ctx.theme = sol_theme_equinox();
+        ut->active_theme = 2;
+    }
+    ut->btn_dark.primary = (ut->active_theme == 0);
+    ut->btn_light.primary = (ut->active_theme == 1);
+    ut->btn_equinox.primary = (ut->active_theme == 2);
+
+    if (ut->btn_inc.clicked) {
+        ut->clicks++;
+    }
+    if (ut->btn_reopen.clicked) {
+        ut->float_win.closed = false;
+    }
+    if (ut->win_btn.clicked) {
+        ut->clicks = 0u;
+        ut->submits = 0u;
+    }
+    if (ut->inp_text.submitted) {
+        ut->submits++;
+    }
+
+    for (i = 0; i < UI_SCROLL_ITEMS; ++i) {
+        if (ut->scroll_btns[i].clicked) {
+            ut->clicks++;
+            snprintf(ut->status_txt, sizeof(ut->status_txt), "Pressed Item #%02d | Total: %u",
+                     i + 1, (unsigned int)ut->clicks);
+        }
+    }
+
+    if (ut->btn_inc.clicked || ut->win_btn.clicked || ut->inp_text.submitted) {
+        snprintf(ut->status_txt, sizeof(ut->status_txt), "Clicks: %u | Enters: %u | Bytes: %u",
+                 (unsigned int)ut->clicks, (unsigned int)ut->submits,
+                 (unsigned int)ut->inp_text.input_len);
+    }
+
+    ut->prg_bar.value = ut->sld_value.value + (ut->win_tog.checked ? 20 : 0);
+    if (ut->prg_bar.value > 100) {
+        ut->prg_bar.value = 100;
+    }
+    ut->float_win.blur_radius = ut->tog_blur.checked ? (1 + (ut->sld_value.value / 7)) : 0;
+    ut->float_win.has_shadow = ut->chk_shadow.checked;
+    ut->left_col.has_shadow = ut->chk_shadow.checked;
+    ut->right_col.has_shadow = ut->chk_shadow.checked;
+
+    snprintf(ut->slider_txt, sizeof(ut->slider_txt), "Blur & Progress: %d%%",
+             (int)ut->sld_value.value);
+
+    sol_ui_render(&ut->ctx, &ut->root, surf);
+}
+
+typedef struct sandbox_app {
+    int32_t active_tab;
+    int32_t mouse_x;
+    int32_t mouse_y;
+    int32_t radius;
+    uint64_t start_ms;
+    aim_state_t *aim;
+    txt_showcase_state_t *txt;
+    ui_test_state_t *ui;
+} sandbox_app_t;
+
+static void sandbox_render_frame(sol_window_t *win, sandbox_app_t *app, const sol_input_t *ui_in,
+                                 bool clicked) {
+    sol_surface_t *surf = sol_window_surface(win);
+    uint64_t now = sol_time_ms();
+    uint64_t tick = now - app->start_ms;
+
+    if (surf == NULL) {
+        return;
+    }
+    sol_surface_set_clip(surf, SOL_RECT(0, 53, surf->width, surf->height - 53));
+
+    if (app->active_tab == 0) {
+        render_scene_shapes(surf, app->mouse_x, app->mouse_y, app->radius, tick);
+    } else if (app->active_tab == 1) {
+        render_scene_blending(surf, app->mouse_x, app->mouse_y, app->radius);
+    } else if (app->active_tab == 2) {
+        render_scene_gradients(surf, app->mouse_x, app->mouse_y, app->radius);
+    } else if (app->active_tab == 3) {
+        render_scene_subviews(surf, tick);
+    } else if (app->active_tab == 4) {
+        render_scene_aa_glass(surf, app->mouse_x, app->mouse_y, app->radius, tick);
+    } else if (app->active_tab == 5) {
+        aim_update_and_click(app->aim, surf, app->mouse_x, app->mouse_y, clicked, now);
+        render_scene_aim_test(surf, app->aim, app->mouse_x, app->mouse_y, now);
+    } else if (app->active_tab == 6) {
+        render_scene_typography(surf, app->txt, app->radius, tick);
+    } else {
+        ui_test_step_and_render(surf, app->ui, ui_in);
+    }
+
+    sol_surface_reset_clip(surf);
+    draw_topbar(surf, app->active_tab, app->mouse_x, app->mouse_y);
+    sol_window_present(win);
+}
+
+static void sandbox_paint_cb(sol_window_t *win, void *user_data) {
+    sandbox_app_t *app = (sandbox_app_t *)user_data;
+    sol_input_t dummy_in;
+    memset(&dummy_in, 0, sizeof(dummy_in));
+    dummy_in.mouse_x = app->mouse_x;
+    dummy_in.mouse_y = app->mouse_y;
+    dummy_in.now_ms = sol_time_ms();
+    sandbox_render_frame(win, app, &dummy_in, false);
+}
+
 int main(int argc, char **argv) {
-    sol_window_t *win = sol_window_create("SolsticeSFG Sandbox — Typography", 800, 520);
+    sol_window_t *win = sol_window_create("SolsticeSFG Sandbox — UI Stress Test", 800, 540);
     const char *custom_png = (argc > 1) ? argv[1] : NULL;
     sol_event_t ev;
     bool running = true;
-    int32_t active_tab = 6; /* Start on Scene 7 (Typography Showcase) */
+    int32_t active_tab = 7; /* Start on Scene 8 (Ultimate UI Test) */
     int32_t mouse_x = 400;
     int32_t mouse_y = 280;
     int32_t radius = 96;
+    uint32_t mouse_down_mask = 0u;
     uint64_t start_ms = sol_time_ms();
     uint64_t fps_timer = start_ms;
     uint32_t frames = 0;
     static aim_state_t s_aim;
     static txt_showcase_state_t s_txt;
+    static ui_test_state_t s_ui;
 
     if (win == NULL) {
         fprintf(stderr, "Failed to open SolsticeSFG window\n");
@@ -851,9 +1154,26 @@ int main(int argc, char **argv) {
 
     aim_init(&s_aim, custom_png, start_ms);
     txt_showcase_init(&s_txt);
+    ui_test_init(&s_ui, &s_txt.ui_font);
+    sol_ui_set_clipboard(&s_ui.ctx, sb_clip_get, sb_clip_set, win);
+    static sandbox_app_t s_app;
+    s_app.active_tab = 7;
+    s_app.mouse_x = 400;
+    s_app.mouse_y = 280;
+    s_app.radius = 96;
+    s_app.start_ms = start_ms;
+    s_app.aim = &s_aim;
+    s_app.txt = &s_txt;
+    s_app.ui = &s_ui;
+    sol_window_set_paint_cb(win, sandbox_paint_cb, &s_app);
 
     while (running) {
         bool clicked = false;
+        sol_input_t ui_in;
+        memset(&ui_in, 0, sizeof(ui_in));
+        ui_in.mouse_x = mouse_x;
+        ui_in.mouse_y = mouse_y;
+        ui_in.mouse_down = mouse_down_mask;
 
         while (sol_window_poll_event(win, &ev)) {
             switch (ev.type) {
@@ -863,6 +1183,8 @@ int main(int argc, char **argv) {
             case SOL_EVENT_MOUSE_MOVE:
                 mouse_x = ev.x;
                 mouse_y = ev.y;
+                ui_in.mouse_x = ev.x;
+                ui_in.mouse_y = ev.y;
                 if (active_tab == 6) {
                     txt_handle_mouse(&s_txt, SOL_EVENT_MOUSE_MOVE, ev.x, ev.y);
                 }
@@ -870,11 +1192,17 @@ int main(int argc, char **argv) {
             case SOL_EVENT_MOUSE_DOWN:
                 mouse_x = ev.x;
                 mouse_y = ev.y;
+                ui_in.mouse_x = ev.x;
+                ui_in.mouse_y = ev.y;
                 if (ev.button == SOL_MOUSE_LEFT) {
+                    mouse_down_mask |= SOL_BTN_LEFT;
+                    ui_in.mouse_down = mouse_down_mask;
+                    ui_in.mouse_pressed |= SOL_BTN_LEFT;
+
                     if (ev.y >= 10 && ev.y <= 42) {
                         int32_t i;
-                        for (i = 0; i < 7; ++i) {
-                            if (sol_rect_contains_point(SOL_RECT(12 + i * 110, 10, 100, 32), ev.x,
+                        for (i = 0; i < 8; ++i) {
+                            if (sol_rect_contains_point(SOL_RECT(12 + i * 98, 10, 90, 32), ev.x,
                                                         ev.y)) {
                                 active_tab = i;
                             }
@@ -888,27 +1216,54 @@ int main(int argc, char **argv) {
                 }
                 break;
             case SOL_EVENT_MOUSE_UP:
-                if (active_tab == 6 && ev.button == SOL_MOUSE_LEFT) {
-                    txt_handle_mouse(&s_txt, SOL_EVENT_MOUSE_UP, ev.x, ev.y);
+                ui_in.mouse_x = ev.x;
+                ui_in.mouse_y = ev.y;
+                if (ev.button == SOL_MOUSE_LEFT) {
+                    mouse_down_mask &= ~SOL_BTN_LEFT;
+                    ui_in.mouse_down = mouse_down_mask;
+                    ui_in.mouse_released |= SOL_BTN_LEFT;
+                    if (active_tab == 6) {
+                        txt_handle_mouse(&s_txt, SOL_EVENT_MOUSE_UP, ev.x, ev.y);
+                    }
                 }
                 break;
             case SOL_EVENT_MOUSE_WHEEL:
-                radius += ev.wheel_delta * 8;
-                if (radius < 16) {
-                    radius = 16;
-                }
-                if (radius > 160) {
-                    radius = 160;
+                ui_in.wheel_y += ev.wheel_delta;
+                if (active_tab != 7) {
+                    radius += ev.wheel_delta * 8;
+                    if (radius < 16) {
+                        radius = 16;
+                    }
+                    if (radius > 160) {
+                        radius = 160;
+                    }
                 }
                 break;
-            case SOL_EVENT_KEY_DOWN:
-                if (ev.keycode == 27u) { /* ESC */
-                    running = false;
-                } else if (ev.keycode >= '1' && ev.keycode <= '7') {
+            case SOL_EVENT_KEY_DOWN: {
+                bool typing_in_input = (active_tab == 7 && s_ui.ctx.focused != NULL &&
+                                        s_ui.ctx.focused->kind == SOL_WIDGET_TEXT_INPUT);
+
+                ui_in.key_pressed = ev.key;
+                ui_in.key_mods = ev.mods;
+
+                if (ev.key == SOL_KEY_ESCAPE || ev.keycode == 27u) {
+                    if (typing_in_input) {
+                        s_ui.ctx.focused = NULL;
+                    } else {
+                        running = false;
+                    }
+                } else if (!typing_in_input && ev.keycode >= '1' && ev.keycode <= '8') {
                     active_tab = (int32_t)(ev.keycode - '1');
-                } else if (ev.keycode == 'R') {
+                } else if (!typing_in_input && ev.keycode == 'R') {
                     s_aim.hits = 0u;
                     s_aim.misses = 0u;
+                }
+                break;
+            }
+            case SOL_EVENT_TEXT_INPUT:
+                if ((size_t)ui_in.text_len + (size_t)ev.text_len <= sizeof(ui_in.text_utf8)) {
+                    memcpy(ui_in.text_utf8 + ui_in.text_len, ev.text_utf8, ev.text_len);
+                    ui_in.text_len = (uint8_t)(ui_in.text_len + ev.text_len);
                 }
                 break;
             default:
@@ -920,6 +1275,7 @@ int main(int argc, char **argv) {
             sol_surface_t *surf = sol_window_surface(win);
             uint64_t now = sol_time_ms();
             uint64_t tick = now - start_ms;
+            ui_in.now_ms = now;
 
             if (surf != NULL) {
                 sol_surface_set_clip(surf, SOL_RECT(0, 53, surf->width, surf->height - 53));
@@ -937,8 +1293,10 @@ int main(int argc, char **argv) {
                 } else if (active_tab == 5) {
                     aim_update_and_click(&s_aim, surf, mouse_x, mouse_y, clicked, now);
                     render_scene_aim_test(surf, &s_aim, mouse_x, mouse_y, now);
-                } else {
+                } else if (active_tab == 6) {
                     render_scene_typography(surf, &s_txt, radius, tick);
+                } else {
+                    ui_test_step_and_render(surf, &s_ui, &ui_in);
                 }
 
                 sol_surface_reset_clip(surf);
@@ -954,17 +1312,19 @@ int main(int argc, char **argv) {
                     uint32_t total = s_aim.hits + s_aim.misses;
                     uint32_t acc = (total > 0u) ? ((s_aim.hits * 100u) / total) : 100u;
                     snprintf(title, sizeof(title),
-                             "SolsticeSFG Aim Test | Hits: %u | Misses: %u | Acc: %u%% (R=reset) | "
-                             "%u FPS",
+                             "SolsticeSFG Aim Test | Hits: %u | Misses: %u | Acc: %u%% | %u FPS",
                              (unsigned int)s_aim.hits, (unsigned int)s_aim.misses,
                              (unsigned int)acc, (unsigned int)fps);
                 } else if (active_tab == 6) {
                     snprintf(title, sizeof(title),
                              "SolsticeSFG Typography | Cursor: %u | Wheel=wrap width | %u FPS",
                              (unsigned int)s_txt.cursor_byte, (unsigned int)fps);
+                } else if (active_tab == 7) {
+                    snprintf(title, sizeof(title), "SolsticeSFG UI Stress Test | %s | %u FPS",
+                             s_ui.status_txt, (unsigned int)fps);
                 } else {
                     snprintf(title, sizeof(title),
-                             "SolsticeSFG Sandbox | Scene %d (keys 1-7, ESC=quit) | %u FPS",
+                             "SolsticeSFG Sandbox | Scene %d (keys 1-8, ESC=quit) | %u FPS",
                              (int)(active_tab + 1), (unsigned int)fps);
                 }
                 sol_window_set_title(win, title);
@@ -973,7 +1333,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        sol_sleep_ms(8u);
+        sol_sleep_ms(0u);
     }
 
     txt_showcase_destroy(&s_txt);

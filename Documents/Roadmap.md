@@ -171,22 +171,22 @@ Status legend:
 > *Goal: Power full Desktop Environments (panels, taskbars, launchers, file managers, settings apps) on both Windows and EquantOS.*
 
 ### 6.1 Layout Solver (`sol_layout.c`)
-- [ ] Hybrid Immediate/Retained layout pass (Arena-backed per frame, zero heap churn)
-- [ ] Flex/Box containers: horizontal & vertical flow, `gap`, `padding`, `margin`
-- [ ] Sizing rules: fixed `px`, percentage `%`, `fit_content`, `grow` (flex weight), `min`/`max` constraints
-- [ ] Alignment (`START`, `CENTER`, `END`, `STRETCH`) and overflow clipping + scroll offset calculation
+- [x] Hybrid Immediate/Retained layout pass (Arena-backed per frame, zero heap churn)
+- [x] Flex/Box containers: horizontal & vertical flow, `gap`, `padding`, `margin`
+- [x] Sizing rules: fixed `px`, percentage `%`, `fit_content`, `grow` (flex weight), `min`/`max` constraints
+- [x] Alignment (`START`, `CENTER`, `END`, `STRETCH`) and overflow clipping + scroll offset calculation
 
 ### 6.2 Input & Event Abstraction (`sol_input.h`)
-- [ ] Platform-independent event structs: mouse move/button/wheel, key down/up/repeat (clean keycode enum + modifiers `SHIFT`/`CTRL`/`ALT`/`SUPER`), UTF-8 text input events, window resize/focus/DPI change
-- [ ] Hit-testing, hover/active/hot-ID state, drag tracking, keyboard focus & Tab navigation, double/triple-click timing
+- [x] Platform-independent event structs: mouse move/button/wheel, key down/up/repeat (clean keycode enum + modifiers `SHIFT`/`CTRL`/`ALT`/`SUPER`), UTF-8 text input events, window resize/focus/DPI change
+- [x] Hit-testing, hover/active/hot-ID state, drag tracking, keyboard focus & Tab navigation, double/triple-click timing
 
 ### 6.3 Core UI Widgets & DE Primitives (`sol_ui.c`)
-- [ ] **Theme struct (`sol_theme_t`):** colors, corner radii, borders, shadows, font handles, spacing scale (Dark/Light presets + live hot-swap)
-- [ ] **Primitives:** Label, Separator, Icon, Image, Panel/Card (with optional blur & shadow), Tooltip
-- [ ] **Interactive Controls:** Button (primary/ghost/icon), Checkbox, Toggle Switch, Radio Group, Slider, Progress Bar
-- [ ] **Text Input / Line Edit:** single-line & multi-line text box with cursor navigation, selection, scroll, clipboard callback hooks
-- [ ] **Containers & Chrome:** ScrollView (mouse wheel + draggable scrollbar), Tabs, Context Menu / Popup Dropdown, Modal Dialog
-- [ ] **DE-Specific Components:** Taskbar/Dock container, Workspace switcher pill, System Tray icon slot, Window Titlebar / Resize handles / Snap preview overlay
+- [x] **Theme struct (`sol_theme_t`):** colors, corner radii, borders, shadows, font handles, spacing scale (Dark/Light presets + live hot-swap)
+- [x] **Primitives:** Label, Separator, Icon, Image, Panel/Card (with optional blur & shadow), Tooltip
+- [x] **Interactive Controls:** Button (primary/ghost/icon), Checkbox, Toggle Switch, Radio Group, Slider, Progress Bar
+- [x] **Text Input / Line Edit:** single-line & multi-line text box with cursor navigation, selection, scroll, clipboard callback hooks
+- [x] **Containers & Chrome:** ScrollView (mouse wheel + draggable scrollbar), Tabs, Context Menu / Popup Dropdown, Modal Dialog
+- [x] **DE-Specific Components:** Taskbar/Dock container, Workspace switcher pill, System Tray icon slot, Window Titlebar / Resize handles / Snap preview overlay
 
 ---
 
@@ -194,11 +194,10 @@ Status legend:
 > *Goal: Core library stays 100% OS-agnostic. Backends live strictly in `backends/` and compile cleanly on every target OS.*
 
 ### 7.1 Unified Backend Contract (`backends/sol_backend.h`)
-- [ ] Optional thin window/display wrapper (`sol_app_t` / `sol_window_t`) providing: create surface/window, poll events into `sol_input`, present `sol_surface_t` (full or dirty-rect partial update), set cursor shape, clipboard get/set, high-res monotonic timer (`sol_time_ns`)
+- [x] Optional thin window/display wrapper (`sol_app_t` / `sol_window_t`) providing: create surface/window, poll events into `sol_input`, present `sol_surface_t` (full or dirty-rect partial update), set cursor shape, clipboard get/set, high-res monotonic timer (`sol_time_ns`)
 
-### 7.2 Freestanding & Hobby OS (`EquantOS`)
+### 7.2 Freestanding & Hobby OS
 - [ ] **`sol_backend_fb_raw.c`:** Zero-dependency backend targeting raw linear framebuffer (Limine / Multiboot2 / UEFI GOP / VESA), dirty-rect copy + pixel format conversion (`XRGB8888`/`BGRA8888`/`RGB565`), ringbuffer input hooks
-- [ ] **`sol_backend_equantos.c`:** Custom display-server IPC / KMS hooks for EquantOS Christmas DE
 
 ### 7.3 Linux (`backends/linux/`)
 - [ ] **`sol_backend_drm.c`:** Direct Linux **KMS/DRM** (`drmModeSetCrtc`, dumb buffers + double-buffered page flipping `drmModePageFlip`) + **`evdev`** keyboard/mouse input (zero X11, zero Wayland!)
@@ -207,7 +206,7 @@ Status legend:
 - [ ] **`sol_backend_wayland.c`:** Pure Wayland client (`wl_shm`, `xdg-shell` via `wayland-client`)
 
 ### 7.4 Windows (`backends/windows/`)
-- [ ] **`sol_backend_win32.c`:** Native Win32 `HWND` + `CreateDIBSection` (zero-copy `uint32_t *` shared with GDI!), DPI awareness (`SetProcessDpiAwarenessContext`), raw/WM mouse + `WM_CHAR` UTF-16->UTF-8 input, `QueryPerformanceCounter`
+- [x] **`sol_backend_win32.c`:** Native Win32 `HWND` + `CreateDIBSection` (zero-copy `uint32_t *` shared with GDI!), DPI awareness (`SetProcessDpiAwarenessContext`), raw/WM mouse + `WM_CHAR` UTF-16->UTF-8 input, `QueryPerformanceCounter`
 - [ ] **Windows DE / Shell Extensions:** Support for `WS_EX_LAYERED` per-pixel alpha windows (`UpdateLayeredWindow`), borderless always-on-top taskbars (`SHAppBarMessage`), global hotkeys, and window enumeration hooks (`SetWinEventHook`)
 
 ### 7.5 macOS (`backends/macos/`)
@@ -231,6 +230,3 @@ Status legend:
 - [ ] Complete `README.md` with visual showcase, architecture diagram, quickstart (single-header & modular), and backend table
 - [ ] Full Doxygen-style / Markdown API reference in `Documents/API.md`
 - [ ] Automated GitHub Releases generating `dist/solsticesfg.h`, prebuilt static libraries, and checksums
-- [ ] **Milestone Validation Projects (Dogfooding):**
-  1. Interactive Windows DE / Taskbar prototype powered 100% by `SolsticeSFG`
-  2. EquantOS Christmas Special native Display Server + DE (zero X11 / zero IceWM!)

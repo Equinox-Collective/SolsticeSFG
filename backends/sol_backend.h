@@ -21,7 +21,8 @@ typedef enum sol_event_type {
     SOL_EVENT_MOUSE_UP,
     SOL_EVENT_MOUSE_WHEEL,
     SOL_EVENT_KEY_DOWN,
-    SOL_EVENT_KEY_UP
+    SOL_EVENT_KEY_UP,
+    SOL_EVENT_TEXT_INPUT
 } sol_event_type_t;
 
 typedef enum sol_mouse_btn {
@@ -39,10 +40,16 @@ typedef struct sol_event {
     sol_mouse_btn_t button;
     int32_t width;
     int32_t height;
-    uint32_t keycode; /* ASCII / OS virtual key for sandbox shortcuts */
+    uint32_t keycode; /* Raw ASCII / OS keycode */
+    sol_key_t key;    /* Normalized Solstice key */
+    uint32_t mods;    /* SOL_MOD_SHIFT | SOL_MOD_CTRL | SOL_MOD_ALT */
+    char text_utf8[8];
+    uint8_t text_len;
 } sol_event_t;
 
 typedef struct sol_window sol_window_t;
+typedef void (*sol_paint_fn)(sol_window_t *win, void *user_data);
+void sol_window_set_paint_cb(sol_window_t *win, sol_paint_fn cb, void *user_data);
 
 sol_window_t *sol_window_create(const char *title, int32_t width, int32_t height);
 void sol_window_destroy(sol_window_t *win);
@@ -52,6 +59,9 @@ bool sol_window_poll_event(sol_window_t *win, sol_event_t *out_ev);
 sol_surface_t *sol_window_surface(sol_window_t *win);
 void sol_window_present(sol_window_t *win);
 void sol_window_present_rect(sol_window_t *win, sol_rect_t dirty);
+
+size_t sol_window_get_clipboard(sol_window_t *win, char *dst, size_t dst_cap);
+void sol_window_set_clipboard(sol_window_t *win, const char *utf8, size_t byte_len);
 
 uint64_t sol_time_ms(void);
 void sol_sleep_ms(uint32_t ms);

@@ -707,6 +707,7 @@ void sol_fill_rect_gradient_4(sol_surface_t *surf, sol_rect_t rect, sol_color_t 
     int32_t denom_h;
     int32_t row;
     int32_t col;
+    bool all_opaque;
 
     if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0) {
         return;
@@ -719,6 +720,8 @@ void sol_fill_rect_gradient_4(sol_surface_t *surf, sol_rect_t rect, sol_color_t 
 
     denom_w = (rect.w > 1) ? (rect.w - 1) : 1;
     denom_h = (rect.h > 1) ? (rect.h - 1) : 1;
+    all_opaque = (SOL_COLOR_A(tl) == 255u && SOL_COLOR_A(tr) == 255u && SOL_COLOR_A(br) == 255u &&
+                  SOL_COLOR_A(bl) == 255u);
 
     for (row = r.y; row < r.y + r.h; ++row) {
         uint8_t ty = (uint8_t)(((int64_t)(row - rect.y) * 255) / denom_h);
@@ -726,10 +729,42 @@ void sol_fill_rect_gradient_4(sol_surface_t *surf, sol_rect_t rect, sol_color_t 
         sol_color_t right_c = sol_color_lerp(tr, br, ty);
         uint32_t *dst = surf->pixels + (size_t)row * (size_t)surf->stride;
 
-        for (col = r.x; col < r.x + r.w; ++col) {
-            uint8_t tx = (uint8_t)(((int64_t)(col - rect.x) * 255) / denom_w);
-            sol_color_t c = sol_color_lerp(left_c, right_c, tx);
-            dst[col] = sol__blend_argb_fast(dst[col], c);
+        int32_t dr =
+            (((int32_t)SOL_COLOR_R(right_c) - (int32_t)SOL_COLOR_R(left_c)) << 16) / denom_w;
+        int32_t dg =
+            (((int32_t)SOL_COLOR_G(right_c) - (int32_t)SOL_COLOR_G(left_c)) << 16) / denom_w;
+        int32_t db =
+            (((int32_t)SOL_COLOR_B(right_c) - (int32_t)SOL_COLOR_B(left_c)) << 16) / denom_w;
+        int32_t x_off = r.x - rect.x;
+        int32_t r_fp = ((int32_t)SOL_COLOR_R(left_c) << 16) + 0x8000 + dr * x_off;
+        int32_t g_fp = ((int32_t)SOL_COLOR_G(left_c) << 16) + 0x8000 + dg * x_off;
+        int32_t b_fp = ((int32_t)SOL_COLOR_B(left_c) << 16) + 0x8000 + db * x_off;
+
+        if (all_opaque) {
+            for (col = r.x; col < r.x + r.w; ++col) {
+                uint32_t rr = (uint32_t)((r_fp < 0) ? 0 : ((r_fp > 0xFF0000) ? 255 : (r_fp >> 16)));
+                uint32_t gg = (uint32_t)((g_fp < 0) ? 0 : ((g_fp > 0xFF0000) ? 255 : (g_fp >> 16)));
+                uint32_t bb = (uint32_t)((b_fp < 0) ? 0 : ((b_fp > 0xFF0000) ? 255 : (b_fp >> 16)));
+                dst[col] = 0xFF000000u | (rr << 16) | (gg << 8) | bb;
+                r_fp += dr;
+                g_fp += dg;
+                b_fp += db;
+            }
+        } else {
+            int32_t da =
+                (((int32_t)SOL_COLOR_A(right_c) - (int32_t)SOL_COLOR_A(left_c)) << 16) / denom_w;
+            int32_t a_fp = ((int32_t)SOL_COLOR_A(left_c) << 16) + 0x8000 + da * x_off;
+            for (col = r.x; col < r.x + r.w; ++col) {
+                uint32_t aa = (uint32_t)((a_fp < 0) ? 0 : ((a_fp > 0xFF0000) ? 255 : (a_fp >> 16)));
+                uint32_t rr = (uint32_t)((r_fp < 0) ? 0 : ((r_fp > 0xFF0000) ? 255 : (r_fp >> 16)));
+                uint32_t gg = (uint32_t)((g_fp < 0) ? 0 : ((g_fp > 0xFF0000) ? 255 : (g_fp >> 16)));
+                uint32_t bb = (uint32_t)((b_fp < 0) ? 0 : ((b_fp > 0xFF0000) ? 255 : (b_fp >> 16)));
+                dst[col] = sol__blend_argb_fast(dst[col], SOL_ARGB(aa, rr, gg, bb));
+                a_fp += da;
+                r_fp += dr;
+                g_fp += dg;
+                b_fp += db;
+            }
         }
     }
 }
