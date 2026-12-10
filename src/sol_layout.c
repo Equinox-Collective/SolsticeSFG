@@ -83,14 +83,19 @@ SOL_PRIVATE void sol__layout_measure_pass(sol_node_t *node, int depth) {
     int32_t sum_main = 0;
     int32_t max_cross = 0;
     int32_t flow_count = 0;
-    int32_t pad_h = node->style.pad.left + node->style.pad.right;
-    int32_t pad_v = node->style.pad.top + node->style.pad.bottom;
-    int32_t cw = node->intrinsic_w;
-    int32_t ch_val = node->intrinsic_h;
+    int32_t pad_h;
+    int32_t pad_v;
+    int32_t cw;
+    int32_t ch_val;
 
     if (node == NULL || node->style.hidden || depth >= SOL__LAYOUT_MAX_DEPTH) {
         return;
     }
+
+    pad_h = node->style.pad.left + node->style.pad.right;
+    pad_v = node->style.pad.top + node->style.pad.bottom;
+    cw = node->intrinsic_w;
+    ch_val = node->intrinsic_h;
 
     for (ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
         int32_t child_w;
@@ -186,7 +191,7 @@ SOL_PRIVATE void sol__layout_solve_pass(sol_node_t *node, sol_rect_t assigned_re
     int64_t total_grow = 0;
     int32_t gap_total = 0;
     int32_t rem_main = 0;
-    sol_node_t *last_grow_child = NULL;
+    const sol_node_t *last_grow_child = NULL;
     int32_t grow_distributed = 0;
     int32_t cursor_main;
     int32_t extra_gap = 0;

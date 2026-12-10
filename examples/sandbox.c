@@ -1166,6 +1166,10 @@ int main(int argc, char **argv) {
     s_app.txt = &s_txt;
     s_app.ui = &s_ui;
     sol_window_set_paint_cb(win, sandbox_paint_cb, &s_app);
+    sol_window_t *widget_win = NULL;
+    bool widget_drag = false;
+    int32_t widget_drag_ox = 0;
+    int32_t widget_drag_oy = 0;
 
     while (running) {
         bool clicked = false;
@@ -1257,7 +1261,22 @@ int main(int argc, char **argv) {
                 } else if (!typing_in_input && ev.keycode == 'R') {
                     s_aim.hits = 0u;
                     s_aim.misses = 0u;
+                } else if (!typing_in_input && ev.keycode == 'G') {
+                    if (widget_win == NULL) {
+                        sol_window_desc_t wd = {"Liquid Glass Widget",
+                                                SOL_WINDOW_POS_CENTERED,
+                                                SOL_WINDOW_POS_CENTERED,
+                                                260,
+                                                120,
+                                                SOL_WIN_BORDERLESS | SOL_WIN_TRANSPARENT |
+                                                    SOL_WIN_TOPMOST | SOL_WIN_TOOLWINDOW};
+                        widget_win = sol_window_create_ex(&wd);
+                    } else {
+                        sol_window_destroy(widget_win);
+                        widget_win = NULL;
+                    }
                 }
+
                 break;
             }
             case SOL_EVENT_TEXT_INPUT:
@@ -1266,6 +1285,18 @@ int main(int argc, char **argv) {
                     ui_in.text_len = (uint8_t)(ui_in.text_len + ev.text_len);
                 }
                 break;
+            case SOL_EVENT_DROP_FILE: {
+                const char *fname = ev.drop_path;
+                const char *p;
+                for (p = ev.drop_path; *p != '\0'; ++p) {
+                    if (*p == '\\' || *p == '/') {
+                        fname = p + 1;
+                    }
+                }
+                aim_init(&s_aim, ev.drop_path, sol_time_ms());
+                snprintf(s_ui.status_txt, sizeof(s_ui.status_txt), "Dropped: %.75s", fname);
+                break;
+            }
             default:
                 break;
             }
@@ -1332,7 +1363,69 @@ int main(int argc, char **argv) {
                 fps_timer = now;
             }
         }
+        if (active_tab == 5 && mouse_y > 52) {
+            sol_window_set_cursor(win, SOL_CURSOR_CROSSHAIR);
+        } else if (active_tab == 7 && s_ui.ctx.hot != NULL) {
+            sol_widget_kind_t hk = s_ui.ctx.hot->kind;
+            if (hk == SOL_WIDGET_TEXT_INPUT) {
+                sol_window_set_cursor(win, SOL_CURSOR_IBEAM);
+            } else if (hk == SOL_WIDGET_BUTTON || hk == SOL_WIDGET_TOGGLE ||
+                       hk == SOL_WIDGET_CHECKBOX || hk == SOL_WIDGET_SLIDER ||
+                       hk == SOL_WIDGET_RADIO || hk == SOL_WIDGET_TABS) {
+                sol_window_set_cursor(win, SOL_CURSOR_HAND);
+            } else {
+                sol_window_set_cursor(win, SOL_CURSOR_ARROW);
+            }
+        } else {
+            sol_window_set_cursor(win, SOL_CURSOR_ARROW);
+        }
 
+        if (widget_win != NULL) {
+            sol_event_t wev;
+            sol_surface_t *wsurf;
+            while (sol_window_poll_event(widget_win, &wev)) {
+                if (wev.type == SOL_EVENT_QUIT) {
+                    sol_window_destroy(widget_win);
+                    widget_win = NULL;
+                    break;
+                }
+                if (wev.type == SOL_EVENT_MOUSE_DOWN && wev.button == SOL_MOUSE_LEFT) {
+                    int32_t sx = 0, sy = 0, wx = 0, wy = 0;
+                    sol_backend_get_cursor_screen_pos(&sx, &sy);
+                    sol_window_get_pos(widget_win, &wx, &wy);
+                    widget_drag = true;
+                    widget_drag_ox = sx - wx;
+                    widget_drag_oy = sy - wy;
+                } else if (wev.type == SOL_EVENT_MOUSE_UP && wev.button == SOL_MOUSE_LEFT) {
+                    widget_drag = false;
+                } else if (wev.type == SOL_EVENT_MOUSE_MOVE && widget_drag) {
+                    int32_t sx = 0, sy = 0;
+                    sol_backend_get_cursor_screen_pos(&sx, &sy);
+                    sol_window_set_pos(widget_win, sx - widget_drag_ox, sy - widget_drag_oy);
+                }
+            }
+            if (widget_win != NULL && (wsurf = sol_window_surface(widget_win)) != NULL) {
+                sol_rect_t card = SOL_RECT(14, 14, wsurf->width - 28, wsurf->height - 28);
+                sol_text_style_t wst = sol_text_style_default(SOL_COLOR_WHITE);
+                sol_clear(wsurf, SOL_COLOR_TRANSPARENT);
+                sol_draw_box_shadow(wsurf, card, 18, 0, 4, 12, 0, SOL_ARGB(155, 0, 0, 0));
+                sol_fill_rounded_rect_aa(wsurf, card, 18, SOL_ARGB(190, 24, 28, 48));
+                sol_draw_rounded_rect_aa(wsurf, card, 18, 1, SOL_ARGB(140, 180, 200, 255));
+                wst.px_height = 17;
+                wst.flags = SOL_TEXT_BOLD;
+                sol_text_draw_box(wsurf, &s_txt.ui_font,
+                                  SOL_RECT(card.x + 14, card.y + 12, card.w - 28, 26),
+                                  "WS_EX_LAYERED Glass", (size_t)-1, &wst, SOL_ALIGN_LEFT,
+                                  SOL_VALIGN_TOP, SOL_WRAP_NONE);
+                wst = sol_text_style_default(SOL_RGB(170, 210, 255));
+                wst.px_height = 14;
+                sol_text_draw_box(wsurf, &s_txt.ui_font,
+                                  SOL_RECT(card.x + 14, card.y + 42, card.w - 28, 36),
+                                  "Drag me anywhere! Press G to hide.", (size_t)-1, &wst,
+                                  SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_WORD);
+                sol_window_present(widget_win);
+            }
+        }
         sol_sleep_ms(0u);
     }
 

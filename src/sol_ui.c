@@ -859,7 +859,8 @@ SOL_PRIVATE void sol__ui_collect_focusable(sol_widget_t *w, sol_widget_t **list,
     }
 }
 
-SOL_PRIVATE sol_widget_t *sol__ui_step_focus(sol_widget_t *scope, sol_widget_t *cur, bool reverse) {
+SOL_PRIVATE sol_widget_t *sol__ui_step_focus(sol_widget_t *scope, const sol_widget_t *cur,
+                                             bool reverse) {
     sol_widget_t *list[128];
     int32_t count = 0;
     int32_t i;
@@ -1648,7 +1649,7 @@ SOL_PRIVATE void sol__ui_render_floating(const sol_ui_ctx_t *ctx, const sol_widg
     }
 }
 
-void sol_ui_render(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_surface_t *surf) {
+void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf) {
     sol_clip_stack_t clips;
     if (ctx == NULL || root == NULL || surf == NULL || surf->pixels == NULL) {
         return;

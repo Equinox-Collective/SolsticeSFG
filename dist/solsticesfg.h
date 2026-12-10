@@ -1119,7 +1119,7 @@ SOL_API sol_theme_t sol_theme_equinox(void);
 SOL_API void sol_ui_init(sol_ui_ctx_t *ctx, sol_font_t *font, const sol_theme_t *theme);
 SOL_API void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
                          const sol_input_t *input);
-SOL_API void sol_ui_render(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_surface_t *surf);
+SOL_API void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf);
 
 /* Declarative Tree Widget Initializers */
 SOL_API void sol_ui_box(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
@@ -6869,6 +6869,10 @@ sol_status_t sol_surface_rotate_90(sol_surface_t *dst, const sol_surface_t *src,
     #include <stdio.h>
 #endif
 
+#ifdef _WIN32
+    #include <wchar.h>
+#endif
+
 SOL_PRIVATE uint16_t sol__read_le16(const uint8_t *p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
@@ -7928,6 +7932,30 @@ sol_status_t sol_image_load_mem(sol_image_t *img, const uint8_t *data, size_t si
         #pragma warning(push)
         #pragma warning(disable : 4996)
     #endif
+
+SOL_PRIVATE FILE *sol__img_fopen(const char *path, const char *mode) {
+    #ifdef _WIN32
+    uint16_t u16[1024];
+    wchar_t wpath[1024];
+    wchar_t wmode[16];
+    size_t plen = sol_utf8_to_utf16(path, (size_t)-1, u16, 1024u);
+    size_t i;
+    if (plen >= 1024u) {
+        return NULL;
+    }
+    for (i = 0u; i <= plen; ++i) {
+        wpath[i] = (wchar_t)u16[i];
+    }
+    for (i = 0u; i < 15u && mode[i] != '\0'; ++i) {
+        wmode[i] = (wchar_t)(unsigned char)mode[i];
+    }
+    wmode[i] = L'\0';
+    return _wfopen(wpath, wmode);
+    #else
+    return fopen(path, mode);
+    #endif
+}
+
 sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t *arena) {
     FILE *fp;
     long fsize;
@@ -7939,7 +7967,7 @@ sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t
         return SOL_ERR_INVALID_ARG;
     }
 
-    fp = fopen(path, "rb");
+    fp = sol__img_fopen(path, "rb");
     if (fp == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
@@ -8037,7 +8065,7 @@ sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *path,
         return st;
     }
 
-    fp = fopen(path, "wb");
+    fp = sol__img_fopen(path, "wb");
     if (fp == NULL) {
         SOL_FREE(buf);
         return SOL_ERR_INVALID_ARG;
@@ -9295,6 +9323,10 @@ bool sol_cp_is_wide(uint32_t cp) {
     #include <stdio.h>
 #endif
 
+#ifdef _WIN32
+    #include <wchar.h>
+#endif
+
 
 SOL_PRIVATE uint16_t sol__font_le16(const uint8_t *p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
@@ -10186,6 +10218,30 @@ void sol_draw_glyph_bitmap(sol_surface_t *surf, int32_t x, int32_t y,
         #pragma warning(push)
         #pragma warning(disable : 4996)
     #endif
+
+SOL_PRIVATE FILE *sol__font_fopen(const char *path, const char *mode) {
+    #ifdef _WIN32
+    uint16_t u16[1024];
+    wchar_t wpath[1024];
+    wchar_t wmode[16];
+    size_t plen = sol_utf8_to_utf16(path, (size_t)-1, u16, 1024u);
+    size_t i;
+    if (plen >= 1024u) {
+        return NULL;
+    }
+    for (i = 0u; i <= plen; ++i) {
+        wpath[i] = (wchar_t)u16[i];
+    }
+    for (i = 0u; i < 15u && mode[i] != '\0'; ++i) {
+        wmode[i] = (wchar_t)(unsigned char)mode[i];
+    }
+    wmode[i] = L'\0';
+    return _wfopen(wpath, wmode);
+    #else
+    return fopen(path, mode);
+    #endif
+}
+
 SOL_PRIVATE sol_status_t sol__read_entire_file(const char *path, uint8_t **out_buf,
                                                size_t *out_size) {
     FILE *fp;
@@ -10195,7 +10251,7 @@ SOL_PRIVATE sol_status_t sol__read_entire_file(const char *path, uint8_t **out_b
     if (path == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
-    fp = fopen(path, "rb");
+    fp = sol__font_fopen(path, "rb");
     if (fp == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
@@ -13318,14 +13374,19 @@ SOL_PRIVATE void sol__layout_measure_pass(sol_node_t *node, int depth) {
     int32_t sum_main = 0;
     int32_t max_cross = 0;
     int32_t flow_count = 0;
-    int32_t pad_h = node->style.pad.left + node->style.pad.right;
-    int32_t pad_v = node->style.pad.top + node->style.pad.bottom;
-    int32_t cw = node->intrinsic_w;
-    int32_t ch_val = node->intrinsic_h;
+    int32_t pad_h;
+    int32_t pad_v;
+    int32_t cw;
+    int32_t ch_val;
 
     if (node == NULL || node->style.hidden || depth >= SOL__LAYOUT_MAX_DEPTH) {
         return;
     }
+
+    pad_h = node->style.pad.left + node->style.pad.right;
+    pad_v = node->style.pad.top + node->style.pad.bottom;
+    cw = node->intrinsic_w;
+    ch_val = node->intrinsic_h;
 
     for (ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
         int32_t child_w;
@@ -13421,7 +13482,7 @@ SOL_PRIVATE void sol__layout_solve_pass(sol_node_t *node, sol_rect_t assigned_re
     int64_t total_grow = 0;
     int32_t gap_total = 0;
     int32_t rem_main = 0;
-    sol_node_t *last_grow_child = NULL;
+    const sol_node_t *last_grow_child = NULL;
     int32_t grow_distributed = 0;
     int32_t cursor_main;
     int32_t extra_gap = 0;
@@ -14553,7 +14614,8 @@ SOL_PRIVATE void sol__ui_collect_focusable(sol_widget_t *w, sol_widget_t **list,
     }
 }
 
-SOL_PRIVATE sol_widget_t *sol__ui_step_focus(sol_widget_t *scope, sol_widget_t *cur, bool reverse) {
+SOL_PRIVATE sol_widget_t *sol__ui_step_focus(sol_widget_t *scope, const sol_widget_t *cur,
+                                             bool reverse) {
     sol_widget_t *list[128];
     int32_t count = 0;
     int32_t i;
@@ -15342,7 +15404,7 @@ SOL_PRIVATE void sol__ui_render_floating(const sol_ui_ctx_t *ctx, const sol_widg
     }
 }
 
-void sol_ui_render(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_surface_t *surf) {
+void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf) {
     sol_clip_stack_t clips;
     if (ctx == NULL || root == NULL || surf == NULL || surf->pixels == NULL) {
         return;

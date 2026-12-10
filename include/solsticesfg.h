@@ -1102,7 +1102,7 @@ SOL_API sol_theme_t sol_theme_equinox(void);
 SOL_API void sol_ui_init(sol_ui_ctx_t *ctx, sol_font_t *font, const sol_theme_t *theme);
 SOL_API void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
                          const sol_input_t *input);
-SOL_API void sol_ui_render(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_surface_t *surf);
+SOL_API void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf);
 
 /* Declarative Tree Widget Initializers */
 SOL_API void sol_ui_box(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);

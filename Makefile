@@ -410,7 +410,7 @@ SANDBOX_BIN := $(BIN_DIR)/sandbox$(EXE)
 
 ifeq ($(IS_WINDOWS),1)
     BACKEND_SRC  := $(BACKEND_DIR)/sol_backend_win32.c
-    BACKEND_LIBS := -lgdi32 -luser32
+    BACKEND_LIBS := -lgdi32 -luser32 -lshell32
 else
     BACKEND_SRC  :=
     BACKEND_LIBS :=

@@ -8,6 +8,10 @@
     #include <stdio.h>
 #endif
 
+#ifdef _WIN32
+    #include <wchar.h>
+#endif
+
 SOL_PRIVATE uint16_t sol__read_le16(const uint8_t *p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
@@ -1067,6 +1071,30 @@ sol_status_t sol_image_load_mem(sol_image_t *img, const uint8_t *data, size_t si
         #pragma warning(push)
         #pragma warning(disable : 4996)
     #endif
+
+SOL_PRIVATE FILE *sol__img_fopen(const char *path, const char *mode) {
+    #ifdef _WIN32
+    uint16_t u16[1024];
+    wchar_t wpath[1024];
+    wchar_t wmode[16];
+    size_t plen = sol_utf8_to_utf16(path, (size_t)-1, u16, 1024u);
+    size_t i;
+    if (plen >= 1024u) {
+        return NULL;
+    }
+    for (i = 0u; i <= plen; ++i) {
+        wpath[i] = (wchar_t)u16[i];
+    }
+    for (i = 0u; i < 15u && mode[i] != '\0'; ++i) {
+        wmode[i] = (wchar_t)(unsigned char)mode[i];
+    }
+    wmode[i] = L'\0';
+    return _wfopen(wpath, wmode);
+    #else
+    return fopen(path, mode);
+    #endif
+}
+
 sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t *arena) {
     FILE *fp;
     long fsize;
@@ -1078,7 +1106,7 @@ sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t
         return SOL_ERR_INVALID_ARG;
     }
 
-    fp = fopen(path, "rb");
+    fp = sol__img_fopen(path, "rb");
     if (fp == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
@@ -1176,7 +1204,7 @@ sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *path,
         return st;
     }
 
-    fp = fopen(path, "wb");
+    fp = sol__img_fopen(path, "wb");
     if (fp == NULL) {
         SOL_FREE(buf);
         return SOL_ERR_INVALID_ARG;
