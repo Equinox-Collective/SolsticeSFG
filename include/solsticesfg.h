@@ -909,6 +909,46 @@ SOL_API sol_node_t *sol_node_hit_test(sol_node_t *root, int32_t x, int32_t y);
 
 typedef enum sol_key {
     SOL_KEY_NONE = 0,
+    SOL_KEY_SPACE = 32,
+
+    SOL_KEY_0 = '0',
+    SOL_KEY_1 = '1',
+    SOL_KEY_2 = '2',
+    SOL_KEY_3 = '3',
+    SOL_KEY_4 = '4',
+    SOL_KEY_5 = '5',
+    SOL_KEY_6 = '6',
+    SOL_KEY_7 = '7',
+    SOL_KEY_8 = '8',
+    SOL_KEY_9 = '9',
+
+    SOL_KEY_A = 'A',
+    SOL_KEY_B = 'B',
+    SOL_KEY_C = 'C',
+    SOL_KEY_D = 'D',
+    SOL_KEY_E = 'E',
+    SOL_KEY_F = 'F',
+    SOL_KEY_G = 'G',
+    SOL_KEY_H = 'H',
+    SOL_KEY_I = 'I',
+    SOL_KEY_J = 'J',
+    SOL_KEY_K = 'K',
+    SOL_KEY_L = 'L',
+    SOL_KEY_M = 'M',
+    SOL_KEY_N = 'N',
+    SOL_KEY_O = 'O',
+    SOL_KEY_P = 'P',
+    SOL_KEY_Q = 'Q',
+    SOL_KEY_R = 'R',
+    SOL_KEY_S = 'S',
+    SOL_KEY_T = 'T',
+    SOL_KEY_U = 'U',
+    SOL_KEY_V = 'V',
+    SOL_KEY_W = 'W',
+    SOL_KEY_X = 'X',
+    SOL_KEY_Y = 'Y',
+    SOL_KEY_Z = 'Z',
+
     SOL_KEY_BACKSPACE = 256,
     SOL_KEY_DELETE,
     SOL_KEY_ENTER,
@@ -920,10 +960,27 @@ typedef enum sol_key {
     SOL_KEY_DOWN,
     SOL_KEY_HOME,
     SOL_KEY_END,
-    SOL_KEY_A,
-    SOL_KEY_C,
-    SOL_KEY_V,
-    SOL_KEY_X
+    SOL_KEY_PAGE_UP,
+    SOL_KEY_PAGE_DOWN,
+    SOL_KEY_MINUS,
+    SOL_KEY_EQUAL,
+    SOL_KEY_LBRACKET,
+    SOL_KEY_RBRACKET,
+    SOL_KEY_COMMA,
+    SOL_KEY_PERIOD,
+    SOL_KEY_SLASH,
+    SOL_KEY_F1,
+    SOL_KEY_F2,
+    SOL_KEY_F3,
+    SOL_KEY_F4,
+    SOL_KEY_F5,
+    SOL_KEY_F6,
+    SOL_KEY_F7,
+    SOL_KEY_F8,
+    SOL_KEY_F9,
+    SOL_KEY_F10,
+    SOL_KEY_F11,
+    SOL_KEY_F12
 } sol_key_t;
 
 enum sol_key_mods { SOL_MOD_SHIFT = 1u << 0, SOL_MOD_CTRL = 1u << 1, SOL_MOD_ALT = 1u << 2 };
@@ -983,10 +1040,13 @@ typedef enum sol_widget_kind {
     SOL_WIDGET_TRAY_ICON,
     SOL_WIDGET_RADIO,
     SOL_WIDGET_TABS,
-    SOL_WIDGET_MODAL
+    SOL_WIDGET_MODAL,
+    SOL_WIDGET_CANVAS
 } sol_widget_kind_t;
 
 typedef struct sol_widget sol_widget_t;
+typedef void (*sol_widget_draw_fn)(const sol_widget_t *w, sol_surface_t *surf, sol_rect_t rect,
+                                   void *user_data);
 
 struct sol_widget {
     sol_node_t node; /* Must remain first member (embedded intrusive tree node) */
@@ -1064,6 +1124,9 @@ struct sol_widget {
     int32_t tab_count;
     int32_t active_tab;
     bool close_on_backdrop;
+    /* Custom Canvas Draw Callback */
+    sol_widget_draw_fn on_draw;
+    void *draw_user;
 };
 
 typedef size_t (*sol_clipboard_get_fn)(void *user_data, char *dst, size_t dst_cap);
@@ -1143,5 +1206,8 @@ SOL_API void sol_ui_tabs(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *paren
                          const char *const *labels, int32_t count, int32_t active_tab);
 SOL_API void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
                           const char *title, int32_t width, int32_t height);
+
+SOL_API void sol_ui_canvas(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           sol_widget_draw_fn on_draw, void *user_data);
 
 #endif /* SOLSTICESFG_H */

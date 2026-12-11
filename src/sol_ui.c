@@ -459,6 +459,17 @@ void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, cons
     w->node.style.gap = 8;
 }
 
+void sol_ui_canvas(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                   sol_widget_draw_fn on_draw, void *user_data) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_CANVAS);
+    w->on_draw = on_draw;
+    w->draw_user = user_data;
+    w->border_px = 0;
+}
+
 /* ============================================================================
  * Scroll Shift & Tree Traversal
  * ============================================================================ */
@@ -1584,6 +1595,26 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
                 sol_text_draw_box(surf, f, tr, w->tab_labels[k], (size_t)-1, &st, SOL_ALIGN_CENTER,
                                   SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
             }
+        }
+        break;
+    }
+    case SOL_WIDGET_CANVAS: {
+        if (SOL_COLOR_A(w->bg_color) > 0u) {
+            sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color);
+        }
+        if (w->on_draw != NULL) {
+            sol_rect_t prev_clip = surf->clip;
+            sol_rect_t inner = (w->node.content_rect.w > 0 && w->node.content_rect.h > 0)
+                                   ? w->node.content_rect
+                                   : r;
+            sol_clip_intersect(surf, inner);
+            if (surf->clip.w > 0 && surf->clip.h > 0) {
+                w->on_draw(w, surf, inner, w->draw_user);
+            }
+            surf->clip = prev_clip;
+        }
+        if (w->border_px > 0 && SOL_COLOR_A(w->border_color) > 0u) {
+            sol_draw_rounded_rect_aa(surf, r, rad, w->border_px, w->border_color);
         }
         break;
     }

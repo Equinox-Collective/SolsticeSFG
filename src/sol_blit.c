@@ -311,31 +311,67 @@ void sol_blit_scaled(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_
         return;
     }
 
-    for (row = dr.y; row < dr.y + dr.h; ++row) {
-        uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+    if (!bilinear || sr.w == 1 || sr.h == 1) {
+        int64_t step_x = ((int64_t)sr.w << 16) / (int64_t)dst_rect.w;
+        int64_t step_y = ((int64_t)sr.h << 16) / (int64_t)dst_rect.h;
+        int64_t sy_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * step_y;
+        int64_t sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * step_x;
 
-        if (!bilinear || sr.w == 1 || sr.h == 1) {
-            int32_t sy = sr.y + (int32_t)(((int64_t)(row - dst_rect.y) * (int64_t)sr.h) /
-                                          (int64_t)dst_rect.h);
+        for (row = dr.y; row < dr.y + dr.h; ++row) {
+            int32_t sy = (int32_t)(sy_fp16 >> 16);
             const uint32_t *s_row = src->pixels + (size_t)sy * (size_t)src->stride;
+            uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+            int64_t sx_fp16 = sx0_fp16;
 
-            for (col = dr.x; col < dr.x + dr.w; ++col) {
-                int32_t sx = sr.x + (int32_t)(((int64_t)(col - dst_rect.x) * (int64_t)sr.w) /
-                                              (int64_t)dst_rect.w);
-                d_row[col] = sol_color_blend_mode(d_row[col], s_row[sx], mode);
+            if (mode == SOL_BLEND_NONE) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = s_row[sx_fp16 >> 16];
+                    sx_fp16 += step_x;
+                }
+            } else if (mode == SOL_BLEND_SRC_OVER) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__blend_argb_fast(d_row[col], s_row[sx_fp16 >> 16]);
+                    sx_fp16 += step_x;
+                }
+            } else {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol_color_blend_mode(d_row[col], s_row[sx_fp16 >> 16], mode);
+                    sx_fp16 += step_x;
+                }
             }
-        } else {
-            int64_t sy_fp16 = ((int64_t)sr.y << 16) +
-                              (((int64_t)(row - dst_rect.y) * (int64_t)(sr.h - 1)) << 16) /
-                                  (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
+            sy_fp16 += step_y;
+        }
+    } else {
+        int64_t step_x =
+            ((int64_t)(sr.w - 1) << 16) / (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
+        int64_t step_y =
+            ((int64_t)(sr.h - 1) << 16) / (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
+        int64_t sy_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * step_y;
+        int64_t sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * step_x;
 
-            for (col = dr.x; col < dr.x + dr.w; ++col) {
-                int64_t sx_fp16 = ((int64_t)sr.x << 16) +
-                                  (((int64_t)(col - dst_rect.x) * (int64_t)(sr.w - 1)) << 16) /
-                                      (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
-                sol_color_t c = sol__sample_bilinear(src, sr, sx_fp16, sy_fp16);
-                d_row[col] = sol_color_blend_mode(d_row[col], c, mode);
+        for (row = dr.y; row < dr.y + dr.h; ++row) {
+            uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+            int64_t sx_fp16 = sx0_fp16;
+
+            if (mode == SOL_BLEND_NONE) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__sample_bilinear(src, sr, sx_fp16, sy_fp16);
+                    sx_fp16 += step_x;
+                }
+            } else if (mode == SOL_BLEND_SRC_OVER) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__blend_argb_fast(
+                        d_row[col], sol__sample_bilinear(src, sr, sx_fp16, sy_fp16));
+                    sx_fp16 += step_x;
+                }
+            } else {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol_color_blend_mode(
+                        d_row[col], sol__sample_bilinear(src, sr, sx_fp16, sy_fp16), mode);
+                    sx_fp16 += step_x;
+                }
             }
+            sy_fp16 += step_y;
         }
     }
 }

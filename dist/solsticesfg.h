@@ -926,6 +926,46 @@ SOL_API sol_node_t *sol_node_hit_test(sol_node_t *root, int32_t x, int32_t y);
 
 typedef enum sol_key {
     SOL_KEY_NONE = 0,
+    SOL_KEY_SPACE = 32,
+
+    SOL_KEY_0 = '0',
+    SOL_KEY_1 = '1',
+    SOL_KEY_2 = '2',
+    SOL_KEY_3 = '3',
+    SOL_KEY_4 = '4',
+    SOL_KEY_5 = '5',
+    SOL_KEY_6 = '6',
+    SOL_KEY_7 = '7',
+    SOL_KEY_8 = '8',
+    SOL_KEY_9 = '9',
+
+    SOL_KEY_A = 'A',
+    SOL_KEY_B = 'B',
+    SOL_KEY_C = 'C',
+    SOL_KEY_D = 'D',
+    SOL_KEY_E = 'E',
+    SOL_KEY_F = 'F',
+    SOL_KEY_G = 'G',
+    SOL_KEY_H = 'H',
+    SOL_KEY_I = 'I',
+    SOL_KEY_J = 'J',
+    SOL_KEY_K = 'K',
+    SOL_KEY_L = 'L',
+    SOL_KEY_M = 'M',
+    SOL_KEY_N = 'N',
+    SOL_KEY_O = 'O',
+    SOL_KEY_P = 'P',
+    SOL_KEY_Q = 'Q',
+    SOL_KEY_R = 'R',
+    SOL_KEY_S = 'S',
+    SOL_KEY_T = 'T',
+    SOL_KEY_U = 'U',
+    SOL_KEY_V = 'V',
+    SOL_KEY_W = 'W',
+    SOL_KEY_X = 'X',
+    SOL_KEY_Y = 'Y',
+    SOL_KEY_Z = 'Z',
+
     SOL_KEY_BACKSPACE = 256,
     SOL_KEY_DELETE,
     SOL_KEY_ENTER,
@@ -937,10 +977,27 @@ typedef enum sol_key {
     SOL_KEY_DOWN,
     SOL_KEY_HOME,
     SOL_KEY_END,
-    SOL_KEY_A,
-    SOL_KEY_C,
-    SOL_KEY_V,
-    SOL_KEY_X
+    SOL_KEY_PAGE_UP,
+    SOL_KEY_PAGE_DOWN,
+    SOL_KEY_MINUS,
+    SOL_KEY_EQUAL,
+    SOL_KEY_LBRACKET,
+    SOL_KEY_RBRACKET,
+    SOL_KEY_COMMA,
+    SOL_KEY_PERIOD,
+    SOL_KEY_SLASH,
+    SOL_KEY_F1,
+    SOL_KEY_F2,
+    SOL_KEY_F3,
+    SOL_KEY_F4,
+    SOL_KEY_F5,
+    SOL_KEY_F6,
+    SOL_KEY_F7,
+    SOL_KEY_F8,
+    SOL_KEY_F9,
+    SOL_KEY_F10,
+    SOL_KEY_F11,
+    SOL_KEY_F12
 } sol_key_t;
 
 enum sol_key_mods { SOL_MOD_SHIFT = 1u << 0, SOL_MOD_CTRL = 1u << 1, SOL_MOD_ALT = 1u << 2 };
@@ -1000,10 +1057,13 @@ typedef enum sol_widget_kind {
     SOL_WIDGET_TRAY_ICON,
     SOL_WIDGET_RADIO,
     SOL_WIDGET_TABS,
-    SOL_WIDGET_MODAL
+    SOL_WIDGET_MODAL,
+    SOL_WIDGET_CANVAS
 } sol_widget_kind_t;
 
 typedef struct sol_widget sol_widget_t;
+typedef void (*sol_widget_draw_fn)(const sol_widget_t *w, sol_surface_t *surf, sol_rect_t rect,
+                                   void *user_data);
 
 struct sol_widget {
     sol_node_t node; /* Must remain first member (embedded intrusive tree node) */
@@ -1081,6 +1141,9 @@ struct sol_widget {
     int32_t tab_count;
     int32_t active_tab;
     bool close_on_backdrop;
+    /* Custom Canvas Draw Callback */
+    sol_widget_draw_fn on_draw;
+    void *draw_user;
 };
 
 typedef size_t (*sol_clipboard_get_fn)(void *user_data, char *dst, size_t dst_cap);
@@ -1160,6 +1223,9 @@ SOL_API void sol_ui_tabs(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *paren
                          const char *const *labels, int32_t count, int32_t active_tab);
 SOL_API void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
                           const char *title, int32_t width, int32_t height);
+
+SOL_API void sol_ui_canvas(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           sol_widget_draw_fn on_draw, void *user_data);
 
 #endif /* SOLSTICESFG_H */
 /* === END solsticesfg.h === */
@@ -6540,31 +6606,67 @@ void sol_blit_scaled(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_
         return;
     }
 
-    for (row = dr.y; row < dr.y + dr.h; ++row) {
-        uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+    if (!bilinear || sr.w == 1 || sr.h == 1) {
+        int64_t step_x = ((int64_t)sr.w << 16) / (int64_t)dst_rect.w;
+        int64_t step_y = ((int64_t)sr.h << 16) / (int64_t)dst_rect.h;
+        int64_t sy_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * step_y;
+        int64_t sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * step_x;
 
-        if (!bilinear || sr.w == 1 || sr.h == 1) {
-            int32_t sy = sr.y + (int32_t)(((int64_t)(row - dst_rect.y) * (int64_t)sr.h) /
-                                          (int64_t)dst_rect.h);
+        for (row = dr.y; row < dr.y + dr.h; ++row) {
+            int32_t sy = (int32_t)(sy_fp16 >> 16);
             const uint32_t *s_row = src->pixels + (size_t)sy * (size_t)src->stride;
+            uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+            int64_t sx_fp16 = sx0_fp16;
 
-            for (col = dr.x; col < dr.x + dr.w; ++col) {
-                int32_t sx = sr.x + (int32_t)(((int64_t)(col - dst_rect.x) * (int64_t)sr.w) /
-                                              (int64_t)dst_rect.w);
-                d_row[col] = sol_color_blend_mode(d_row[col], s_row[sx], mode);
+            if (mode == SOL_BLEND_NONE) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = s_row[sx_fp16 >> 16];
+                    sx_fp16 += step_x;
+                }
+            } else if (mode == SOL_BLEND_SRC_OVER) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__blend_argb_fast(d_row[col], s_row[sx_fp16 >> 16]);
+                    sx_fp16 += step_x;
+                }
+            } else {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol_color_blend_mode(d_row[col], s_row[sx_fp16 >> 16], mode);
+                    sx_fp16 += step_x;
+                }
             }
-        } else {
-            int64_t sy_fp16 = ((int64_t)sr.y << 16) +
-                              (((int64_t)(row - dst_rect.y) * (int64_t)(sr.h - 1)) << 16) /
-                                  (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
+            sy_fp16 += step_y;
+        }
+    } else {
+        int64_t step_x =
+            ((int64_t)(sr.w - 1) << 16) / (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
+        int64_t step_y =
+            ((int64_t)(sr.h - 1) << 16) / (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
+        int64_t sy_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * step_y;
+        int64_t sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * step_x;
 
-            for (col = dr.x; col < dr.x + dr.w; ++col) {
-                int64_t sx_fp16 = ((int64_t)sr.x << 16) +
-                                  (((int64_t)(col - dst_rect.x) * (int64_t)(sr.w - 1)) << 16) /
-                                      (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
-                sol_color_t c = sol__sample_bilinear(src, sr, sx_fp16, sy_fp16);
-                d_row[col] = sol_color_blend_mode(d_row[col], c, mode);
+        for (row = dr.y; row < dr.y + dr.h; ++row) {
+            uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+            int64_t sx_fp16 = sx0_fp16;
+
+            if (mode == SOL_BLEND_NONE) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__sample_bilinear(src, sr, sx_fp16, sy_fp16);
+                    sx_fp16 += step_x;
+                }
+            } else if (mode == SOL_BLEND_SRC_OVER) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__blend_argb_fast(
+                        d_row[col], sol__sample_bilinear(src, sr, sx_fp16, sy_fp16));
+                    sx_fp16 += step_x;
+                }
+            } else {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol_color_blend_mode(
+                        d_row[col], sol__sample_bilinear(src, sr, sx_fp16, sy_fp16), mode);
+                    sx_fp16 += step_x;
+                }
             }
+            sy_fp16 += step_y;
         }
     }
 }
@@ -14214,6 +14316,17 @@ void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, cons
     w->node.style.gap = 8;
 }
 
+void sol_ui_canvas(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                   sol_widget_draw_fn on_draw, void *user_data) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_CANVAS);
+    w->on_draw = on_draw;
+    w->draw_user = user_data;
+    w->border_px = 0;
+}
+
 /* ============================================================================
  * Scroll Shift & Tree Traversal
  * ============================================================================ */
@@ -15339,6 +15452,26 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
                 sol_text_draw_box(surf, f, tr, w->tab_labels[k], (size_t)-1, &st, SOL_ALIGN_CENTER,
                                   SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
             }
+        }
+        break;
+    }
+    case SOL_WIDGET_CANVAS: {
+        if (SOL_COLOR_A(w->bg_color) > 0u) {
+            sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color);
+        }
+        if (w->on_draw != NULL) {
+            sol_rect_t prev_clip = surf->clip;
+            sol_rect_t inner = (w->node.content_rect.w > 0 && w->node.content_rect.h > 0)
+                                   ? w->node.content_rect
+                                   : r;
+            sol_clip_intersect(surf, inner);
+            if (surf->clip.w > 0 && surf->clip.h > 0) {
+                w->on_draw(w, surf, inner, w->draw_user);
+            }
+            surf->clip = prev_clip;
+        }
+        if (w->border_px > 0 && SOL_COLOR_A(w->border_color) > 0u) {
+            sol_draw_rounded_rect_aa(surf, r, rad, w->border_px, w->border_color);
         }
         break;
     }

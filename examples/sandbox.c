@@ -33,6 +33,7 @@ typedef struct aim_state {
     sol_surface_t normal_surf;
     sol_surface_t green_surf;
     sol_surface_t work_surf;
+    uint64_t last_tick_ms;
 } aim_state_t;
 
 static uint32_t aim_rand(uint32_t *state) {
@@ -128,7 +129,7 @@ static void aim_init(aim_state_t *aim, const char *png_path, uint64_t now_ms) {
     if (aim->rng == 0u) {
         aim->rng = 0x13572468u;
     }
-
+    aim->last_tick_ms = now_ms;
     aim->pos_x_fp8 = 350 * 256;
     aim->pos_y_fp8 = 230 * 256;
     aim_randomize_velocity(aim);
@@ -247,8 +248,15 @@ static void aim_update_and_click(aim_state_t *aim, sol_surface_t *surf, int32_t 
         aim->next_jump_ms = now_ms + (uint64_t)aim_rand_range(&aim->rng, 1600, 3200);
     }
 
-    aim->pos_x_fp8 += aim->vel_x_fp8;
-    aim->pos_y_fp8 += aim->vel_y_fp8;
+    {
+        uint64_t dt = (now_ms > aim->last_tick_ms) ? (now_ms - aim->last_tick_ms) : 16u;
+        if (dt > 50u) {
+            dt = 50u;
+        }
+        aim->last_tick_ms = now_ms;
+        aim->pos_x_fp8 += (int32_t)(((int64_t)aim->vel_x_fp8 * (int64_t)dt) / 16);
+        aim->pos_y_fp8 += (int32_t)(((int64_t)aim->vel_y_fp8 * (int64_t)dt) / 16);
+    }
 
     if (aim->pos_x_fp8 < min_x * 256) {
         aim->pos_x_fp8 = min_x * 256;

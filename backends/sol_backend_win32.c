@@ -61,7 +61,18 @@ static uint32_t sol__win32_mods(void) {
 }
 
 static sol_key_t sol__win32_map_key(WPARAM wp) {
+    if (wp >= '0' && wp <= '9') {
+        return (sol_key_t)wp;
+    }
+    if (wp >= 'A' && wp <= 'Z') {
+        return (sol_key_t)wp;
+    }
+    if (wp >= VK_F1 && wp <= VK_F12) {
+        return (sol_key_t)(SOL_KEY_F1 + (wp - VK_F1));
+    }
     switch (wp) {
+    case VK_SPACE:
+        return SOL_KEY_SPACE;
     case VK_BACK:
         return SOL_KEY_BACKSPACE;
     case VK_DELETE:
@@ -84,14 +95,24 @@ static sol_key_t sol__win32_map_key(WPARAM wp) {
         return SOL_KEY_HOME;
     case VK_END:
         return SOL_KEY_END;
-    case 'A':
-        return SOL_KEY_A;
-    case 'C':
-        return SOL_KEY_C;
-    case 'V':
-        return SOL_KEY_V;
-    case 'X':
-        return SOL_KEY_X;
+    case VK_PRIOR:
+        return SOL_KEY_PAGE_UP;
+    case VK_NEXT:
+        return SOL_KEY_PAGE_DOWN;
+    case VK_OEM_MINUS:
+        return SOL_KEY_MINUS;
+    case VK_OEM_PLUS:
+        return SOL_KEY_EQUAL;
+    case VK_OEM_4:
+        return SOL_KEY_LBRACKET;
+    case VK_OEM_6:
+        return SOL_KEY_RBRACKET;
+    case VK_OEM_COMMA:
+        return SOL_KEY_COMMA;
+    case VK_OEM_PERIOD:
+        return SOL_KEY_PERIOD;
+    case VK_OEM_2:
+        return SOL_KEY_SLASH;
     default:
         return SOL_KEY_NONE;
     }
