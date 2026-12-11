@@ -143,9 +143,10 @@ BENCH_BINS    := $(patsubst $(BENCH_DIR)/%.c,$(BENCH_BIN_DIR)/%$(EXE),$(BENCH_SR
 BENCH_RUNS    := $(addprefix run-bench-,$(BENCH_NAMES))
 
 ALL_FMT_FILES := $(wildcard $(INC_DIR)/*.h $(SRC_DIR)/*.c $(SRC_DIR)/*.h \
-                 $(BACKEND_DIR)/*.c $(BACKEND_DIR)/*.h $(TOOLS_DIR)/*.c \
-                 $(TEST_DIR)/*.c $(TEST_DIR)/*.h $(TEST_DIR)/fuzz/*.c \
-                 $(EX_DIR)/*.c $(BENCH_DIR)/*.c)
+                 $(BACKEND_DIR)/*.c $(BACKEND_DIR)/*.h \
+                 $(BACKEND_DIR)/linux/*.c $(BACKEND_DIR)/linux/*.h \
+                 $(TOOLS_DIR)/*.c $(TEST_DIR)/*.c $(TEST_DIR)/*.h \
+                 $(TEST_DIR)/fuzz/*.c $(EX_DIR)/*.c $(BENCH_DIR)/*.c)
 
 # ------------------------------------------------------------------------------
 # 4. Compiler & Linker Flags
@@ -406,7 +407,16 @@ $(BENCH_BIN_DIR)/%$(EXE): $(BENCH_DIR)/%.c $(STATIC_LIB)
 	$(call LOG,CC-BNCH,$<)
 	$(Q)$(CC) $(CPPFLAGS) $(CFLAGS) $< $(STATIC_LIB) $(LDFLAGS) $(LDLIBS) -o $@
 
-SANDBOX_BIN := $(BIN_DIR)/sandbox$(EXE)
+$(SANDBOX_BIN): $(STATIC_LIB) $(EX_DIR)/sandbox.c $(BACKEND_SRC)
+ifeq ($(strip $(BACKEND_SRC)),)
+	$(call LOG,INFO,No window backend configured for this OS yet.)
+else
+	$(Q)$(call MKDIR_P,$(BIN_DIR))
+	$(call LOG,CC-APP,sandbox)
+	$(Q)$(CC) $(CPPFLAGS) -I$(BACKEND_DIR) $(CFLAGS) \
+		$(EX_DIR)/sandbox.c $(BACKEND_SRC) $(STATIC_LIB) \
+		$(LDFLAGS) $(LDLIBS) $(BACKEND_LIBS) -o $(SANDBOX_BIN)
+endif
 
 ifeq ($(IS_WINDOWS),1)
     BACKEND_SRC  := $(BACKEND_DIR)/sol_backend_win32.c
@@ -416,15 +426,8 @@ else
     BACKEND_LIBS :=
 endif
 
-sandbox: $(STATIC_LIB) $(EX_DIR)/sandbox.c $(BACKEND_SRC)
-ifeq ($(strip $(BACKEND_SRC)),)
-	$(call LOG,INFO,No window backend configured for this OS yet.)
-else
-	$(Q)$(call MKDIR_P,$(BIN_DIR))
-	$(call LOG,CC-APP,sandbox)
-	$(Q)$(CC) $(CPPFLAGS) -I$(BACKEND_DIR) $(CFLAGS) \
-		$(EX_DIR)/sandbox.c $(BACKEND_SRC) $(STATIC_LIB) \
-		$(LDFLAGS) $(LDLIBS) $(BACKEND_LIBS) -o $(SANDBOX_BIN)
+sandbox: $(SANDBOX_BIN)
+ifneq ($(strip $(BACKEND_SRC)),)
 	$(call LOG,RUN,sandbox)
 	$(Q)$(call RUN_PATH,$(SANDBOX_BIN))
 endif
@@ -526,6 +529,105 @@ help:
 	@echo   CROSS_COMPILE=x86_64-w64-mingw32-              (optional prefix)
 	@echo   STRICT=1 / 0                                   (extra warnings, default: 1)
 	@echo   V=0 / 1                                        (verbose commands, default: 0)
+
+# ------------------------------------------------------------------------------
+# 13. Platform Backends Build & Verification Targets
+# ------------------------------------------------------------------------------
+WAYLAND_PROTO_DIR := $(BUILD_ROOT)/wayland
+WAYLAND_PROTO_H   := $(WAYLAND_PROTO_DIR)/xdg-shell-client-protocol.h
+WAYLAND_PROTO_C   := $(WAYLAND_PROTO_DIR)/xdg-shell-client-protocol.c
+
+.PHONY: check-rawfb check-backends-linux check-backends-freebsd check-backends-macos \
+        sandbox-x11 sandbox-wayland sandbox-drm sandbox-fbdev sandbox-macos
+
+check-rawfb:
+	$(Q)$(call MKDIR_P,$(BUILD_ROOT)/backends)
+	$(call LOG,CC-FS,$(BACKEND_DIR)/sol_backend_fb_raw.c)
+	$(Q)$(CC) -std=c99 $(WARN_FLAGS) -O2 -ffreestanding -nostdlib -DSOL_FREESTANDING \
+		-I$(INC_DIR) -I$(BACKEND_DIR) -c $(BACKEND_DIR)/sol_backend_fb_raw.c \
+		-o $(BUILD_ROOT)/backends/sol_backend_fb_raw.o
+	$(call LOG,PASS,Raw freestanding framebuffer backend compiled cleanly!)
+
+$(WAYLAND_PROTO_H):
+	$(Q)$(call MKDIR_P,$(WAYLAND_PROTO_DIR))
+	$(call LOG,WL-SCAN,xdg-shell-client-protocol.h)
+	$(Q)wayland-scanner client-header \
+		/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml $@
+
+$(WAYLAND_PROTO_C):
+	$(Q)$(call MKDIR_P,$(WAYLAND_PROTO_DIR))
+	$(call LOG,WL-SCAN,xdg-shell-client-protocol.c)
+	$(Q)wayland-scanner private-code \
+		/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml $@
+
+check-backends-linux: $(STATIC_LIB) $(WAYLAND_PROTO_H) $(WAYLAND_PROTO_C) check-rawfb
+	$(Q)$(call MKDIR_P,$(BUILD_ROOT)/backends)
+	$(call LOG,CC-BE,sol_backend_fbdev.c)
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) \
+		-c $(BACKEND_DIR)/linux/sol_backend_fbdev.c -o $(BUILD_ROOT)/backends/fbdev.o
+	$(call LOG,CC-BE,sol_backend_drm.c)
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) -I/usr/include/libdrm \
+		-c $(BACKEND_DIR)/linux/sol_backend_drm.c -o $(BUILD_ROOT)/backends/drm.o
+	$(call LOG,CC-BE,sol_backend_x11.c)
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) \
+		-c $(BACKEND_DIR)/linux/sol_backend_x11.c -o $(BUILD_ROOT)/backends/x11.o
+	$(call LOG,CC-BE,sol_backend_wayland.c)
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) -I$(WAYLAND_PROTO_DIR) \
+		-c $(BACKEND_DIR)/linux/sol_backend_wayland.c -o $(BUILD_ROOT)/backends/wayland.o
+	$(Q)$(CC) $(CSTD) -O2 -I$(WAYLAND_PROTO_DIR) -c $(WAYLAND_PROTO_C) \
+		-o $(BUILD_ROOT)/backends/xdg_proto.o
+	$(call LOG,LD-BE,sandbox_x11 + sandbox_drm + sandbox_wayland)
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) -c $(EX_DIR)/sandbox.c \
+		-o $(BUILD_ROOT)/backends/sandbox.o
+	$(Q)$(CC) $(BUILD_ROOT)/backends/sandbox.o $(BUILD_ROOT)/backends/x11.o $(STATIC_LIB) \
+		-lX11 -lXext -lm -o $(BUILD_ROOT)/backends/sandbox_x11
+	$(Q)$(CC) $(BUILD_ROOT)/backends/sandbox.o $(BUILD_ROOT)/backends/drm.o $(STATIC_LIB) \
+		-ldrm -lm -o $(BUILD_ROOT)/backends/sandbox_drm
+	$(Q)$(CC) $(BUILD_ROOT)/backends/sandbox.o $(BUILD_ROOT)/backends/wayland.o \
+		$(BUILD_ROOT)/backends/xdg_proto.o $(STATIC_LIB) -lwayland-client -lm \
+		-o $(BUILD_ROOT)/backends/sandbox_wayland
+	$(call LOG,PASS,All Linux backends built and linked with zero warnings!)
+
+check-backends-freebsd: $(STATIC_LIB)
+	$(Q)$(call MKDIR_P,$(BUILD_ROOT)/backends)
+	$(call LOG,CC-BE,FreeBSD X11 + DRM)
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) -I/usr/local/include \
+		-c $(BACKEND_DIR)/linux/sol_backend_x11.c -o $(BUILD_ROOT)/backends/x11.o
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) \
+		-I/usr/local/include -I/usr/local/include/libdrm \
+		-c $(BACKEND_DIR)/linux/sol_backend_drm.c -o $(BUILD_ROOT)/backends/drm.o
+
+check-backends-macos: $(STATIC_LIB)
+	$(Q)$(call MKDIR_P,$(BUILD_ROOT)/backends)
+	$(call LOG,CC-OBJC,sol_backend_cocoa.m (Cocoa + Metal))
+	$(Q)$(CC) -Wall -Wextra -Werror -O2 -I$(INC_DIR) -I$(BACKEND_DIR) \
+		-c $(BACKEND_DIR)/macos/sol_backend_cocoa.m -o $(BUILD_ROOT)/backends/cocoa.o
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) -c $(EX_DIR)/sandbox.c \
+		-o $(BUILD_ROOT)/backends/sandbox.o
+	$(Q)$(CC) $(BUILD_ROOT)/backends/sandbox.o $(BUILD_ROOT)/backends/cocoa.o $(STATIC_LIB) \
+		-framework Cocoa -framework Metal -framework QuartzCore -lm \
+		-o $(BUILD_ROOT)/backends/sandbox_macos
+
+sandbox-x11: $(STATIC_LIB)
+	$(Q)$(call MKDIR_P,$(BIN_DIR))
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) \
+		$(EX_DIR)/sandbox.c $(BACKEND_DIR)/linux/sol_backend_x11.c $(STATIC_LIB) \
+		-lX11 -lXext -lm -o $(BIN_DIR)/sandbox_x11
+	$(Q)$(BIN_DIR)/sandbox_x11
+
+sandbox-drm: $(STATIC_LIB)
+	$(Q)$(call MKDIR_P,$(BIN_DIR))
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) -I/usr/include/libdrm \
+		$(EX_DIR)/sandbox.c $(BACKEND_DIR)/linux/sol_backend_drm.c $(STATIC_LIB) \
+		-ldrm -lm -o $(BIN_DIR)/sandbox_drm
+	$(Q)$(BIN_DIR)/sandbox_drm
+
+sandbox-wayland: $(STATIC_LIB) $(WAYLAND_PROTO_H) $(WAYLAND_PROTO_C)
+	$(Q)$(call MKDIR_P,$(BIN_DIR))
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) -I$(WAYLAND_PROTO_DIR) \
+		$(EX_DIR)/sandbox.c $(BACKEND_DIR)/linux/sol_backend_wayland.c $(WAYLAND_PROTO_C) \
+		$(STATIC_LIB) -lwayland-client -lm -o $(BIN_DIR)/sandbox_wayland
+	$(Q)$(BIN_DIR)/sandbox_wayland
 
 # Include auto-generated header dependency files
 -include $(LIB_DEPS)

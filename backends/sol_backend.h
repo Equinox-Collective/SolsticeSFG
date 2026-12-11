@@ -170,6 +170,14 @@ void sol_win32_minimize_window(uintptr_t handle);
 void sol_win32_close_window(uintptr_t handle);
 #endif
 
+/* Bare-Metal / Freestanding Raw Framebuffer Helpers (sol_backend_fb_raw.c) */
+size_t sol_raw_fb_storage_size(void);
+sol_window_t *sol_raw_fb_attach(void *storage, size_t storage_size, void *hw_fb, int32_t width,
+                                int32_t height, int32_t hw_pitch_bytes, sol_pixel_format_t hw_fmt,
+                                uint32_t *back_pixels, bool dither);
+void sol_raw_fb_push_event(sol_window_t *win, const sol_event_t *ev);
+void sol_raw_fb_set_timers(uint64_t (*time_ns_fn)(void), void (*sleep_ms_fn)(uint32_t));
+
 #ifdef __cplusplus
 }
 #endif
