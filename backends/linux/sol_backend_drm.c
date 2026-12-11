@@ -16,9 +16,15 @@
 
 #include <poll.h>
 #include <sys/mman.h>
+#if defined(__clang__)
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wc11-extensions"
+#endif
 #include <xf86drm.h>
 #include <xf86drmMode.h>
-
+#if defined(__clang__)
+    #pragma clang diagnostic pop
+#endif
 #include "sol_linux_evdev.h"
 
 #define SOL__DRM_CLIP_CAP 1024
