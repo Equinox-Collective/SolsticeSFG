@@ -197,24 +197,24 @@ Status legend:
 - [x] Optional thin window/display wrapper (`sol_app_t` / `sol_window_t`) providing: create surface/window, poll events into `sol_input`, present `sol_surface_t` (full or dirty-rect partial update), set cursor shape, clipboard get/set, high-res monotonic timer (`sol_time_ns`)
 
 ### 7.2 Freestanding & Hobby OS
-- [ ] **`sol_backend_fb_raw.c`:** Zero-dependency backend targeting raw linear framebuffer (Limine / Multiboot2 / UEFI GOP / VESA), dirty-rect copy + pixel format conversion (`XRGB8888`/`BGRA8888`/`RGB565`), ringbuffer input hooks
+- [x] **`sol_backend_fb_raw.c`:** Zero-dependency backend targeting raw linear framebuffer (Limine / Multiboot2 / UEFI GOP / VESA), dirty-rect copy + pixel format conversion (`XRGB8888`/`BGRA8888`/`RGB565`), ringbuffer input hooks
 
 ### 7.3 Linux (`backends/linux/`)
-- [ ] **`sol_backend_drm.c`:** Direct Linux **KMS/DRM** (`drmModeSetCrtc`, dumb buffers + double-buffered page flipping `drmModePageFlip`) + **`evdev`** keyboard/mouse input (zero X11, zero Wayland!)
-- [ ] **`sol_backend_fbdev.c`:** Legacy `/dev/fb0` + `/dev/input/event*`
-- [ ] **`sol_backend_x11.c`:** Xlib + MIT-SHM (`XShmPutImage`) for fast windowed testing on existing Linux desktops
-- [ ] **`sol_backend_wayland.c`:** Pure Wayland client (`wl_shm`, `xdg-shell` via `wayland-client`)
+- [x] **`sol_backend_drm.c`:** Direct Linux **KMS/DRM** (`drmModeSetCrtc`, dumb buffers + double-buffered page flipping `drmModePageFlip`) + **`evdev`** keyboard/mouse input (zero X11, zero Wayland!)
+- [x] **`sol_backend_fbdev.c`:** Legacy `/dev/fb0` + `/dev/input/event*`
+- [x] **`sol_backend_x11.c`:** Xlib + MIT-SHM (`XShmPutImage`) for fast windowed testing on existing Linux desktops
+- [x] **`sol_backend_wayland.c`:** Pure Wayland client (`wl_shm`, `xdg-shell` via `wayland-client`)
 
 ### 7.4 Windows (`backends/windows/`)
 - [x] **`sol_backend_win32.c`:** Native Win32 `HWND` + `CreateDIBSection` (zero-copy `uint32_t *` shared with GDI!), DPI awareness (`SetProcessDpiAwarenessContext`), raw/WM mouse + `WM_CHAR` UTF-16->UTF-8 input, `QueryPerformanceCounter`
-- [ ] **Windows DE / Shell Extensions:** Support for `WS_EX_LAYERED` per-pixel alpha windows (`UpdateLayeredWindow`), borderless always-on-top taskbars (`SHAppBarMessage`), global hotkeys, and window enumeration hooks (`SetWinEventHook`)
+- [x] **Windows DE / Shell Extensions:** Support for `WS_EX_LAYERED` per-pixel alpha windows (`UpdateLayeredWindow`), borderless always-on-top taskbars (`SHAppBarMessage`), global hotkeys, and window enumeration hooks (`SetWinEventHook`)
 
 ### 7.5 macOS (`backends/macos/`)
-- [ ] **`sol_backend_cocoa.m`:** Minimal Objective-C/C bridge (`NSApplication`, `NSWindow`, `NSView` / `CALayer` or `CGContextDrawImage` from `CGDataProvider`), Retina (`backingScaleFactor`) DPI support, Cocoa mouse/key/UTF-8 text events
+- [x] **`sol_backend_cocoa.m`:** Minimal Objective-C/C bridge (`NSApplication`, `NSWindow`, `NSView` / `CALayer` or `CGContextDrawImage` from `CGDataProvider`), Retina (`backingScaleFactor`) DPI support, Cocoa mouse/key/UTF-8 text events
 
 ### 7.6 BSD — FreeBSD / OpenBSD / NetBSD (`backends/bsd/`)
-- [ ] Shared POSIX/DRM/X11 compatibility layer (`sol_backend_drm.c` + `sol_backend_x11.c` + `wscons` / `syscons` framebuffer adaptation with BSD endianness & `<sys/types.h>` guards)
-- [ ] Dedicated CI verification on FreeBSD
+- [x] Shared POSIX/DRM/X11 compatibility layer (`sol_backend_drm.c` + `sol_backend_x11.c` + `wscons` / `syscons` framebuffer adaptation with BSD endianness & `<sys/types.h>` guards)
+- [x] Dedicated CI verification on FreeBSD
 
 ---
 

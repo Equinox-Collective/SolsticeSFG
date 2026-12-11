@@ -5,11 +5,13 @@
  * SPDX-License-Identifier: Zlib OR MIT
  */
 
-#ifndef _POSIX_C_SOURCE
-    #define _POSIX_C_SOURCE 200809L
-#endif
-#ifndef _DEFAULT_SOURCE
-    #define _DEFAULT_SOURCE
+#if !defined(__FreeBSD__) && !defined(__OpenBSD__) && !defined(__NetBSD__)
+    #ifndef _POSIX_C_SOURCE
+        #define _POSIX_C_SOURCE 200809L
+    #endif
+    #ifndef _DEFAULT_SOURCE
+        #define _DEFAULT_SOURCE
+    #endif
 #endif
 
 #include <errno.h>
@@ -29,7 +31,14 @@
     #include <linux/input-event-codes.h>
 #endif
 
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wcast-qual"
+#endif
 #include "xdg-shell-client-protocol.h"
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
 #include "../sol_backend.h"
 
 #define SOL__WL_EV_CAP 256

@@ -83,7 +83,7 @@ jobs:
       - name: Build & Run Tests & Win32 Sandbox (Release)
         run: |
           make MODE=release V=1 all test
-          make MODE=release V=1 build/release/bin/sandbox.exe
+          make MODE=release V=1 build-sandbox
 
   windows-msvc:
     name: Windows (MSVC cl.exe)

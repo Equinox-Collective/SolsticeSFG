@@ -407,6 +407,18 @@ $(BENCH_BIN_DIR)/%$(EXE): $(BENCH_DIR)/%.c $(STATIC_LIB)
 	$(call LOG,CC-BNCH,$<)
 	$(Q)$(CC) $(CPPFLAGS) $(CFLAGS) $< $(STATIC_LIB) $(LDFLAGS) $(LDLIBS) -o $@
 
+SANDBOX_BIN := $(BIN_DIR)/sandbox$(EXE)
+
+ifeq ($(IS_WINDOWS),1)
+    BACKEND_SRC  := $(BACKEND_DIR)/sol_backend_win32.c
+    BACKEND_LIBS := -lgdi32 -luser32 -lshell32
+else
+    BACKEND_SRC  :=
+    BACKEND_LIBS :=
+endif
+
+.PHONY: build-sandbox
+
 $(SANDBOX_BIN): $(STATIC_LIB) $(EX_DIR)/sandbox.c $(BACKEND_SRC)
 ifeq ($(strip $(BACKEND_SRC)),)
 	$(call LOG,INFO,No window backend configured for this OS yet.)
@@ -418,13 +430,7 @@ else
 		$(LDFLAGS) $(LDLIBS) $(BACKEND_LIBS) -o $(SANDBOX_BIN)
 endif
 
-ifeq ($(IS_WINDOWS),1)
-    BACKEND_SRC  := $(BACKEND_DIR)/sol_backend_win32.c
-    BACKEND_LIBS := -lgdi32 -luser32 -lshell32
-else
-    BACKEND_SRC  :=
-    BACKEND_LIBS :=
-endif
+build-sandbox: $(SANDBOX_BIN)
 
 sandbox: $(SANDBOX_BIN)
 ifneq ($(strip $(BACKEND_SRC)),)
@@ -628,6 +634,13 @@ sandbox-wayland: $(STATIC_LIB) $(WAYLAND_PROTO_H) $(WAYLAND_PROTO_C)
 		$(EX_DIR)/sandbox.c $(BACKEND_DIR)/linux/sol_backend_wayland.c $(WAYLAND_PROTO_C) \
 		$(STATIC_LIB) -lwayland-client -lm -o $(BIN_DIR)/sandbox_wayland
 	$(Q)$(BIN_DIR)/sandbox_wayland
+
+sandbox-fbdev: $(STATIC_LIB)
+	$(Q)$(call MKDIR_P,$(BIN_DIR))
+	$(Q)$(CC) $(CSTD) $(WARN_FLAGS) -O2 -I$(INC_DIR) -I$(BACKEND_DIR) \
+		$(EX_DIR)/sandbox.c $(BACKEND_DIR)/linux/sol_backend_fbdev.c $(STATIC_LIB) \
+		-lm -o $(BIN_DIR)/sandbox_fbdev
+	$(Q)$(BIN_DIR)/sandbox_fbdev
 
 # Include auto-generated header dependency files
 -include $(LIB_DEPS)

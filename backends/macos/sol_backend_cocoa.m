@@ -7,7 +7,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
-#import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include <mach/mach_time.h>
 #include <stdio.h>

@@ -902,11 +902,10 @@ void sol_draw_glyph_bitmap(sol_surface_t *surf, int32_t x, int32_t y,
         #pragma warning(disable : 4996)
     #endif
 
-SOL_PRIVATE FILE *sol__font_fopen(const char *path, const char *mode) {
+SOL_PRIVATE FILE *sol__font_fopen(const char *path, bool write_mode) {
     #ifdef _WIN32
     uint16_t u16[1024];
     wchar_t wpath[1024];
-    wchar_t wmode[16];
     size_t plen = sol_utf8_to_utf16(path, (size_t)-1, u16, 1024u);
     size_t i;
     if (plen >= 1024u) {
@@ -915,13 +914,9 @@ SOL_PRIVATE FILE *sol__font_fopen(const char *path, const char *mode) {
     for (i = 0u; i <= plen; ++i) {
         wpath[i] = (wchar_t)u16[i];
     }
-    for (i = 0u; i < 15u && mode[i] != '\0'; ++i) {
-        wmode[i] = (wchar_t)(unsigned char)mode[i];
-    }
-    wmode[i] = L'\0';
-    return _wfopen(wpath, wmode);
+    return _wfopen(wpath, write_mode ? L"wb" : L"rb");
     #else
-    return fopen(path, mode);
+    return fopen(path, write_mode ? "wb" : "rb");
     #endif
 }
 
@@ -934,7 +929,7 @@ SOL_PRIVATE sol_status_t sol__read_entire_file(const char *path, uint8_t **out_b
     if (path == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
-    fp = sol__font_fopen(path, "rb");
+    fp = sol__font_fopen(path, false);
     if (fp == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
