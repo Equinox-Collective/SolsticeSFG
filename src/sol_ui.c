@@ -559,7 +559,8 @@ SOL_PRIVATE sol_widget_t *sol__ui_hit_rec(sol_widget_t *w, int32_t x, int32_t y,
     sol_rect_t eff;
     sol_node_t *ch;
 
-    if (w == NULL || w->node.style.hidden || (w->kind == SOL_WIDGET_WINDOW && w->closed) ||
+    if (w == NULL || w->node.style.hidden ||
+        ((w->kind == SOL_WIDGET_WINDOW || w->kind == SOL_WIDGET_MODAL) && w->closed) ||
         depth >= SOL__UI_MAX_DEPTH) {
         return NULL;
     }
@@ -910,8 +911,6 @@ void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
 
     ctx->root_bounds = bounds;
     sol__ui_prepare_tree(ctx, root, 0);
-    sol__ui_center_modals(root, bounds, 0);
-    sol_layout_compute(&root->node, bounds);
     sol__ui_center_modals(root, bounds, 0);
     sol_layout_compute(&root->node, bounds);
     sol__ui_apply_scrolls(root, 0);

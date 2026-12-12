@@ -1,0 +1,145 @@
+# SolsticeSFG
+
+[![CI](https://github.com/Equinox-Collective/SolsticeSFG/actions/workflows/ci.yml/badge.svg)](https://github.com/Equinox-Collective/SolsticeSFG/actions/workflows/ci.yml)
+
+SolsticeSFG (Solstice Single-File Graphics) is a pure C99 software 2D rasterizer, vector font engine, and tree-based UI toolkit. It compiles with zero mandatory external dependencies and renders directly into caller-provided `ARGB8888` (`uint32_t *`) pixel buffers.
+
+The repository is structured for modular development (`include/`, `src/`, `backends/`, `tests/`) and distributed as an automatically generated single-header file (`dist/solsticesfg.h`).
+
+## Design Constraints
+
+- **Standard:** Strict C99 (`-std=c99 -Wall -Wextra -Werror -pedantic`). Tested on GCC, Clang, and MSVC (`/std:c11 /W4 /WX`).
+- **Freestanding support:** Core rendering and layout compile under `-ffreestanding -nostdlib` (`SOL_FREESTANDING`, `SOL_NO_STDIO`) with overridable allocator/memory macros and pure-C fallbacks.
+- **No hidden global state:** All drawing and UI state operates on explicit context and surface structs (`sol_surface_t`, `sol_ui_ctx_t`, `sol_arena_t`).
+- **Deterministic pixel output:** Fixed-point geometry and integer SDF/scanline coverage. Scalar C99 paths act as the reference baseline for SIMD kernels.
+- **OS isolation:** Core code never includes OS or windowing headers. Platform layers live strictly in `backends/`.
+
+## Quickstart
+
+### Option 1: Single-Header (`dist/solsticesfg.h`)
+
+Copy `dist/solsticesfg.h` into your project. Define `SOL_IMPLEMENTATION` in one `.c` translation unit before including it:
+
+```c
+#define SOL_IMPLEMENTATION
+#include "solsticesfg.h"
+
+#include <stdint.h>
+
+int main(void) {
+    static uint32_t pixels[320 * 240];
+    sol_surface_t surf;
+
+    if (sol_surface_init(&surf, pixels, 320, 240, 320) != SOL_OK) {
+        return 1;
+    }
+
+    sol_clear(&surf, SOL_RGB(18, 20, 32));
+    sol_fill_rounded_rect_aa(&surf, SOL_RECT(24, 24, 272, 192), 14, SOL_RGB(40, 50, 82));
+    sol_fill_circle_aa(&surf, 160, 120, 48, SOL_ARGB(220, 145, 95, 255));
+
+    sol_image_save_file(&surf, "out.png", SOL_IMG_PNG);
+    return 0;
+}
+```
+
+### Option 2: Modular Build
+
+Compile the files in `src/` directly into your target or build the static/shared library via Make:
+
+```sh
+make            # builds libsolsticesfg.a and regenerates dist/solsticesfg.h
+make shared     # builds libsolsticesfg.so / .dylib / solsticesfg.dll
+```
+
+## Subsystems
+
+| Module | Purpose |
+| --- | --- |
+| `sol_core.c` | Surface initialization, scissor clip stack, zero-copy subviews, dirty-rectangle tracker, integer geometry |
+| `sol_alloc.c` | Bump/arena allocator (`sol_arena_t`), freestanding `memcpy`/`memset`/`memmove`/`memcmp` fallbacks |
+| `sol_format.c` | Row/buffer conversion across 11 pixel formats (`XRGB8888`, `RGBA8888`, `BGRA8888`, `RGB888`, `RGB565`, `GRAY8`, `A8`, etc.) + 8x8 Bayer dithering |
+| `sol_blend.c` | Porter-Duff compositing modes, premultiplied alpha, HSV/HSL/Hex, WCAG contrast, sRGB/Linear gamma, multi-stop linear/radial/4-corner gradients |
+| `sol_draw.c` | Clipped spans, Bresenham/dashed lines, hard-edged rects, circles, ellipses, arcs, pies, rings, scanline triangles |
+| `sol_aa.c` | Xiaolin Wu AA lines, thick capped AA lines, SDF AA rounded rects (per-corner radii), AA circles/ellipses/triangles |
+| `sol_path.c` | Arena-backed vector paths (`move_to`, `line_to`, `quad_to`, `cubic_to`, `arc_to`), even-odd and non-zero polygon fill, miter/bevel/round strokes |
+| `sol_fx.c` | StackBlur (rectangular and rounded), analytic rounded-box drop shadows, deterministic noise grain |
+| `sol_blit.c` | Clipped blit (overlap-safe self-blit), tinting, alpha mask blit, 9-slice, nearest and premultiplied bilinear scaling, 2x3 affine transforms |
+| `sol_image.c`, `sol_png.c` | Zero-dependency loaders/writers for PNG (RFC 1950/1951 INFLATE, 5 filters, PLTE/tRNS, Adam7), QOI, BMP, TGA, PPM/PGM/PBM |
+| `sol_utf8.c` | Strict UTF-8 decoder/encoder, UTF-16 conversion, codepoint space/break/CJK-width classification |
+| `sol_font.c` | 1bpp raw bitmap tables, PSF1/PSF2 console fonts with Unicode maps, Unifont `.hex`, BDF, fallback chains |
+| `sol_ttf.c` | Pure-C99 TrueType (`.ttf`, `.ttc`) and OpenType CFF (`.otf`) vector rasterizer (`cmap` 0/4/6/12, compound glyphs, `kern`, LRU glyph atlas) |
+| `sol_text.c` | Text measurement, word/char wrapping, alignment, ellipsis truncation, gradients, shadows, outlines, bold/italic/underline/strike, hit-testing |
+| `sol_layout.c` | Tree-based Flexbox layout solver (`sol_node_t`), `px`/`%`/`auto`/`grow` sizing, height-for-width measurement, floating nodes |
+| `sol_ui.c` | Retained/hybrid widget tree (`Box`, `Label`, `Button`, `Checkbox`, `Toggle`, `Radio`, `Slider`, `Progress`, `TextInput`, `Scroll`, `Tabs`, `Window`, `Modal`, `Menu`, `Dock`, `Workspaces`, `TrayIcon`, `Canvas`) |
+| `sol_simd.c` | Runtime CPUID dispatch (`AVX2`, `SSE2`, `NEON`) with scalar fallback for fills, spans, blitting, and 32-bit swizzles |
+
+## Platform Backends (`backends/`)
+
+Optional windowing, input, clipboard, and presentation drivers share a single interface (`backends/sol_backend.h`).
+
+| Platform | File | Notes | Link Flags |
+| --- | --- | --- | --- |
+| Windows | `backends/sol_backend_win32.c` | DIB `BitBlt`, `WS_EX_LAYERED` per-pixel alpha (`UpdateLayeredWindow`), AppBar docking, hotkeys, window enum, DPI, drop files, UTF-16 clipboard | `-lgdi32 -luser32 -lshell32` |
+| Linux / FreeBSD (X11) | `backends/linux/sol_backend_x11.c` | MIT-SHM with `XPutImage` fallback, EWMH/Motif hints, XIM UTF-8 input, X11 clipboard | `-lX11 -lXext` |
+| Linux (Wayland) | `backends/linux/sol_backend_wayland.c` | `wl_shm` + `xdg-shell` double-buffered pools, `wl_seat` input, output scale | `-lwayland-client` |
+| Linux / FreeBSD (KMS/DRM) | `backends/linux/sol_backend_drm.c` | Direct dumb buffers + `drmModePageFlip` with `SetCrtc` fallback + `evdev` mouse/tablet/keyboard | `-ldrm` |
+| Linux (`/dev/fb0`) | `backends/linux/sol_backend_fbdev.c` | Auto-detected pixel layout via `fb_var_screeninfo` + `evdev` input | `-lm` |
+| macOS | `backends/macos/sol_backend_cocoa.m` | Cocoa + Metal (`CAMetalLayer` / `MTLTexture`) with `CGImage` fallback, Retina DPI, drag-and-drop | `-framework Cocoa -framework Metal -framework QuartzCore` |
+| Bare-Metal / Freestanding | `backends/sol_backend_fb_raw.c` | Attaches to Limine/UEFI GOP/VESA linear framebuffers, SPSC event ringbuffer, zero libc | none |
+
+## Compile-Time Configuration
+
+Define these before including `solsticesfg.h` (or pass via `-D`):
+
+- `SOL_FREESTANDING`: Disables `stdlib.h` / `string.h` / `stdio.h` and enables internal pure-C99 memory fallbacks (`sol__memcpy`, `sol__memset`, `sol__memmove`, `sol__memcmp`). Allocator macros (`SOL_MALLOC`, `SOL_REALLOC`, `SOL_FREE`) can be overridden independently.
+- `SOL_NO_STDIO`: Compiles out file-path helpers (`sol_image_load_file`, `sol_image_save_file`, `sol_font_load_*_file`) while keeping all in-memory APIs enabled.
+- `SOL_NO_SIMD`: Forces the scalar C99 code paths and omits SIMD intrinsics headers.
+- `SOL_BUILD_SHARED`: Exports `SOL_API` symbols for `.dll` / `.so` / `.dylib` builds.
+
+## Benchmarks
+
+Single-threaded results from `make bench` on AMD Ryzen 5 3600 (1920x1080, Windows MinGW GCC `-O3`, SSE2 backend):
+
+| Operation | Time | Throughput |
+| --- | --- | --- |
+| 1080p Solid Fill (`sol_clear`) | `0.20 - 0.27 ms` | `7675 - 10545 MPix/s` |
+| 1080p Alpha Blend (`a=180`) | `0.83 - 0.91 ms` | `2269 - 2492 MPix/s` |
+| 1080p Blit (`SRC_OVER`) | `2.24 - 2.27 ms` | `915 - 927 MPix/s` |
+| 1080p Swizzle (`ARGB -> BGRA`) | `1.27 - 1.31 ms` | `1582 - 1631 MPix/s` |
+| 1080p 4-Corner Gradient | `1.59 - 1.70 ms` | `1218 - 1307 MPix/s` |
+| 1080p Radial Gradient (`linear_gamma`) | `10.25 ms` | `202 MPix/s` |
+| 64x AA Rounded Cards (`200x100`) | `2.07 ms` | `617 MPix/s` |
+| StackBlur (`480x360`, `r=12`) | `2.81 ms` | `61 MPix/s` |
+| Full 1080p DE Frame Compositing | `8.05 ms` | `124.2 FPS` (`257.5 MPix/s`) |
+
+## Building, Testing & Tooling
+
+```sh
+make all                 # static library + dist/solsticesfg.h amalgamation
+make test                # runs 14 test suites both modularly and via dist/solsticesfg.h
+make test-san            # runs tests with ASan + UBSan
+make test-freestanding   # compiles core and tests with -ffreestanding -nostdlib
+make test-no-stdio       # runs tests with -DSOL_NO_STDIO
+make fuzz-smoke          # builds and runs standalone parser fuzz targets (tests/fuzz/)
+make bench               # runs benchmarks/bench_all.c in release mode
+make check-rawfb         # verifies freestanding raw framebuffer backend compilation
+make check-backends-linux
+make check-backends-freebsd
+make check-backends-macos
+make lint                # runs cppcheck static analysis
+make format-check        # verifies .clang-format compliance
+make MODE=release sandbox
+```
+
+## Contributing
+
+Read `Documents/Contributing.md` before opening a pull request:
+
+- Target `dev` (direct PRs to `master` are rejected).
+- Sign off commits with `git commit -s`.
+- New behavior requires tests in `tests/` passing both modular and amalgamated builds with zero warnings.
+
+## License
+
+SolsticeSFG is dual-licensed under either the **zlib License** or the **MIT License** (`SPDX-License-Identifier: Zlib OR MIT`). See `LICENSE` for full texts.

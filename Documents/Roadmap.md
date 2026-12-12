@@ -227,6 +227,33 @@ Status legend:
 ---
 
 ## Phase 9: Release Engineering & Documentation (`v1.0.0`)
-- [ ] Complete `README.md` with visual showcase, architecture diagram, quickstart (single-header & modular), and backend table
-- [ ] Full Doxygen-style / Markdown API reference in `Documents/API.md`
-- [ ] Automated GitHub Releases generating `dist/solsticesfg.h`, prebuilt static libraries, and checksums
+- [x] Complete `README.md` with visual showcase, architecture diagram, quickstart (single-header & modular), and backend table
+- [x] Full Doxygen-style / Markdown API reference in `Documents/API.md`
+- [x] Automated GitHub Releases generating `dist/solsticesfg.h`, prebuilt static libraries, and checksums
+
+---
+
+## Phase 10: v1.1.0 — Multithreading, GPU Command Stream, Animation & Extended Media
+
+### 10.1 Multithreading & Work Partitioning (`sol_mt.c`)
+- [ ] Task scheduler / thread pool abstraction over Win32 `CreateThread` and POSIX `pthread` (compiled out cleanly under `SOL_FREESTANDING`).
+- [ ] Band / tile splitting for heavy operations (>65k pixels): `sol_blur_rect`, `sol_draw_box_shadow`, `sol_fill_rect_gradient_*`, `sol_blit_scaled`.
+- [ ] Thread safety guards for `sol_ttf.c` shared glyph atlas and rasterizer scratch buffers (mutex / thread-local scratch).
+
+### 10.2 2D Render Command Stream & GPU Backends
+- [ ] Intermediate 2D draw command buffer (`sol_cmd_t` / `sol_cmd_list_t`): record shapes, clips, text quads, gradients, and blits during UI tree traversal.
+- [ ] Dual-path executor:
+  - Software execution: replays commands into `sol_surface_t` via current CPU SIMD kernels.
+  - GPU execution: hardware presentation and fragment shader pipelines (DirectX 11, OpenGL 3.3+, Vulkan, Metal) mapping analytic SDF rounded rects and shadows directly to GPU quads.
+- [ ] Direct hardware frame import for video playback: zero-copy external texture/surface binding beneath UI overlays.
+
+### 10.3 Timeline, Keyframing & Animation Engine (`sol_anim.c`)
+- [ ] Standard easing functions: linear, quad, cubic, quartic, sine, exponential, and cubic Bezier curve evaluation (`(x1, y1, x2, y2)` CSS-style).
+- [ ] Property timeline tracks: animate integer/fixed-point values, colors, opacities, layout offsets, and camera coordinates over time.
+- [ ] Keyframe collection with automatic interpolation, looping modes (clamp, wrap, ping-pong), and frame-rate independent delta-time updates.
+
+### 10.4 Extended Image & Video Codecs
+- [ ] Baseline JPEG decoder (`sol_jpeg.c`): Huffman decoding, IDCT, YCbCr-to-RGB conversion in pure C99 without external libraries.
+- [ ] Animated GIF decoder and encoder (`sol_gif.c`): LZW compression/decompression, frame delays, disposal modes, and color quantization (median-cut / octree).
+- [ ] Video pipeline interface: frame buffer streaming protocol and audio-video synchronization hooks for external playback decoders.
+- [ ] Table-driven CRC32 optimization (256-entry precomputed table) and basic DEFLATE block compression for smaller PNG output.

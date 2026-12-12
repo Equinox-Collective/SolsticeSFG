@@ -1561,15 +1561,15 @@ SOL_PRIVATE uint32_t sol__probe_cpu_features(void) {
         }
         #endif
         if ((xcr0 & 0x6u) == 0x6u) {
-            unsigned int l7_eax = 0u;
-            unsigned int l7_ebx = 0u;
-            unsigned int l7_ecx = 0u;
-            unsigned int l7_edx = 0u;
+            uint32_t l7_ebx = 0u;
         #if defined(_MSC_VER)
             int info7[4];
             __cpuidex(info7, 7, 0);
-            l7_ebx = (unsigned int)info7[1];
+            l7_ebx = (uint32_t)info7[1];
         #else
+            unsigned int l7_eax = 0u;
+            unsigned int l7_ecx = 0u;
+            unsigned int l7_edx = 0u;
             __cpuid_count(7u, 0u, l7_eax, l7_ebx, l7_ecx, l7_edx);
             (void)l7_eax;
             (void)l7_ecx;
@@ -8758,7 +8758,7 @@ sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t
         return SOL_ERR_INVALID_ARG;
     }
 
-    fp = sol__img_fopen(path, false);
+    fp = sol__img_fopen(path, true);
     if (fp == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
@@ -8856,7 +8856,7 @@ sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *path,
         return st;
     }
 
-    fp = sol__img_fopen(path, false);
+    fp = sol__img_fopen(path, true);
     if (fp == NULL) {
         SOL_FREE(buf);
         return SOL_ERR_INVALID_ARG;
@@ -15100,7 +15100,8 @@ SOL_PRIVATE sol_widget_t *sol__ui_hit_rec(sol_widget_t *w, int32_t x, int32_t y,
     sol_rect_t eff;
     sol_node_t *ch;
 
-    if (w == NULL || w->node.style.hidden || (w->kind == SOL_WIDGET_WINDOW && w->closed) ||
+    if (w == NULL || w->node.style.hidden ||
+        ((w->kind == SOL_WIDGET_WINDOW || w->kind == SOL_WIDGET_MODAL) && w->closed) ||
         depth >= SOL__UI_MAX_DEPTH) {
         return NULL;
     }
@@ -15451,8 +15452,6 @@ void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
 
     ctx->root_bounds = bounds;
     sol__ui_prepare_tree(ctx, root, 0);
-    sol__ui_center_modals(root, bounds, 0);
-    sol_layout_compute(&root->node, bounds);
     sol__ui_center_modals(root, bounds, 0);
     sol_layout_compute(&root->node, bounds);
     sol__ui_apply_scrolls(root, 0);

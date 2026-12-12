@@ -90,15 +90,15 @@ SOL_PRIVATE uint32_t sol__probe_cpu_features(void) {
         }
         #endif
         if ((xcr0 & 0x6u) == 0x6u) {
-            unsigned int l7_eax = 0u;
-            unsigned int l7_ebx = 0u;
-            unsigned int l7_ecx = 0u;
-            unsigned int l7_edx = 0u;
+            uint32_t l7_ebx = 0u;
         #if defined(_MSC_VER)
             int info7[4];
             __cpuidex(info7, 7, 0);
-            l7_ebx = (unsigned int)info7[1];
+            l7_ebx = (uint32_t)info7[1];
         #else
+            unsigned int l7_eax = 0u;
+            unsigned int l7_ecx = 0u;
+            unsigned int l7_edx = 0u;
             __cpuid_count(7u, 0u, l7_eax, l7_ebx, l7_ecx, l7_edx);
             (void)l7_eax;
             (void)l7_ecx;

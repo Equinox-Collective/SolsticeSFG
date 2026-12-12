@@ -162,8 +162,7 @@ static void b_full_de_frame(sol_surface_t *dst, const sol_surface_t *src, uint32
     sol_draw_box_shadow(dst, SOL_RECT(980, 70, 920, 980), 12, 0, 8, 16, 0, SOL_ARGB(140, 0, 0, 0));
     sol_fill_rounded_rect_aa(dst, SOL_RECT(980, 70, 920, 980), 12, SOL_ARGB(195, 22, 25, 44));
     for (i = 0; i < 24; ++i) {
-        sol_fill_rounded_rect_aa(dst, SOL_RECT(1000, 90 + i * 38, 880, 32), 8,
-                                 SOL_RGB(34, 38, 66));
+        sol_fill_rounded_rect_aa(dst, SOL_RECT(1000, 90 + i * 38, 880, 32), 8, SOL_RGB(34, 38, 66));
     }
     sol_draw_box_shadow(dst, SOL_RECT(700, 360, 420, 260), 12, 0, 10, 20, 0,
                         SOL_ARGB(160, 0, 0, 0));
