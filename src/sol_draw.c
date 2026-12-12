@@ -5,7 +5,6 @@ SOL_PRIVATE void sol__draw_hline_clipped(sol_surface_t *surf, int32_t x0, int32_
                                          sol_color_t color) {
     uint32_t *dst;
     int32_t count;
-    int32_t i;
     uint32_t sa = SOL_COLOR_A(color);
 
     if (sa == 0u || x0 > x1) {
@@ -16,13 +15,9 @@ SOL_PRIVATE void sol__draw_hline_clipped(sol_surface_t *surf, int32_t x0, int32_
     count = x1 - x0 + 1;
 
     if (sa == 255u) {
-        for (i = 0; i < count; ++i) {
-            dst[i] = color;
-        }
+        sol__simd_fill_span(dst, count, color);
     } else {
-        for (i = 0; i < count; ++i) {
-            dst[i] = sol__blend_argb_fast(dst[i], color);
-        }
+        sol__simd_blend_span(dst, count, color);
     }
 }
 

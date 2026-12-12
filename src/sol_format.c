@@ -44,6 +44,9 @@ sol_status_t sol_convert_row(void *dst, sol_pixel_format_t dst_fmt, const uint32
     if (dst == NULL || src_argb == NULL || width <= 0) {
         return SOL_ERR_INVALID_ARG;
     }
+    if (sol__simd_convert_row((uint32_t *)dst, dst_fmt, src_argb, width)) {
+        return SOL_OK;
+    }
 
     switch (dst_fmt) {
     case SOL_FMT_ARGB8888:

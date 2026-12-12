@@ -1210,4 +1210,15 @@ SOL_API void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *pare
 SOL_API void sol_ui_canvas(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
                            sol_widget_draw_fn on_draw, void *user_data);
 
+/* ============================================================================
+ * Phase 8: SIMD Acceleration & Runtime CPU Features (sol_simd.c)
+ * ============================================================================ */
+
+enum sol_cpu_flags { SOL_CPU_SSE2 = 1u << 0, SOL_CPU_AVX2 = 1u << 1, SOL_CPU_NEON = 1u << 2 };
+
+SOL_API uint32_t sol_cpu_features(void);
+SOL_API const char *sol_simd_backend_name(void);
+SOL_API void sol_simd_set_enabled(bool enabled);
+SOL_API bool sol_simd_is_enabled(void);
+
 #endif /* SOLSTICESFG_H */

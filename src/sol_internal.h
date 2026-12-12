@@ -10,6 +10,12 @@
 #define SOL_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define SOL_MAX(a, b) ((a) > (b) ? (a) : (b))
 
+void sol__simd_fill_span(uint32_t *dst, int32_t count, uint32_t color);
+void sol__simd_blend_span(uint32_t *dst, int32_t count, uint32_t color);
+void sol__simd_blit_over(uint32_t *dst, const uint32_t *src, int32_t count);
+bool sol__simd_convert_row(uint32_t *dst, sol_pixel_format_t dst_fmt, const uint32_t *src_argb,
+                           int32_t width);
+
 static inline uint32_t sol__div255(uint32_t x) {
     return (x + 128u + ((x + 128u) >> 8)) >> 8;
 }
@@ -126,7 +132,6 @@ static inline void sol__hline_solid_clipped(sol_surface_t *surf, int32_t x0, int
     uint32_t sa = SOL_COLOR_A(color);
     uint32_t *dst;
     int32_t count;
-    int32_t i;
 
     if (sa == 0u || x0 > x1) {
         return;
@@ -147,23 +152,9 @@ static inline void sol__hline_solid_clipped(sol_surface_t *surf, int32_t x0, int
     dst = surf->pixels + (size_t)y * (size_t)surf->stride + (size_t)x0;
     count = x1 - x0 + 1;
     if (sa == 255u) {
-        for (i = 0; i < count; ++i) {
-            dst[i] = color;
-        }
+        sol__simd_fill_span(dst, count, color);
     } else {
-        uint32_t inv_a = 255u - sa;
-        uint32_t s_rb = (((uint32_t)SOL_COLOR_R(color) * sa + 128u) << 16) |
-                        ((uint32_t)SOL_COLOR_B(color) * sa + 128u);
-        uint32_t s_ag = ((sa * 255u + 128u) << 16) | ((uint32_t)SOL_COLOR_G(color) * sa + 128u);
-
-        for (i = 0; i < count; ++i) {
-            uint32_t d = dst[i];
-            uint32_t rb_sum = (d & 0x00FF00FFu) * inv_a + s_rb;
-            uint32_t ag_sum = ((d >> 8) & 0x00FF00FFu) * inv_a + s_ag;
-            uint32_t rb = ((rb_sum + ((rb_sum >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
-            uint32_t ag = (ag_sum + ((ag_sum >> 8) & 0x00FF00FFu)) & 0xFF00FF00u;
-            dst[i] = ag | rb;
-        }
+        sol__simd_blend_span(dst, count, color);
     }
 }
 

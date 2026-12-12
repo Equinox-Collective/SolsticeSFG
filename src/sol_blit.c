@@ -113,9 +113,7 @@ void sol_blit_rect(sol_surface_t *dst, int32_t dx, int32_t dy, const sol_surface
                     d_row[col] = sol__blend_argb_fast(d_row[col], s_row[col]);
                 }
             } else {
-                for (col = 0; col < src_rect.w; ++col) {
-                    d_row[col] = sol__blend_argb_fast(d_row[col], s_row[col]);
-                }
+                sol__simd_blit_over(d_row, s_row, src_rect.w);
             }
         } else {
             if (same_buf && dy == src_rect.y && dx > src_rect.x) {

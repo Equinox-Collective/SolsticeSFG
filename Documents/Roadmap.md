@@ -219,10 +219,10 @@ Status legend:
 ---
 
 ## Phase 8: Performance, SIMD & Benchmarking (`sol_simd`, `benchmarks/`)
-- [ ] Pure C99 scalar reference path remains canonical ground truth (every SIMD path must match bit-for-bit or within ±1 LSB)
-- [ ] Compile-time + runtime CPUID feature detection (`SSE2`, `AVX2` on x86_64; `NEON` on ARM64)
-- [ ] Vectorized hot loops: solid span fill, `SRC_OVER` alpha blending (4/8 pixels at once), `sol_blit`, `StackBlur`, `ARGB <-> BGRA/XRGB` swizzle
-- [ ] Automated benchmark suite (`make bench`) measuring MPixels/sec for fills, AA rounded rects, StackBlur, TTF glyph blitting, and full 1080p/4K DE frame compositing
+- [x] Pure C99 scalar reference path remains canonical ground truth (every SIMD path must match bit-for-bit or within ±1 LSB)
+- [x] Compile-time + runtime CPUID feature detection (`SSE2`, `AVX2` on x86_64; `NEON` on ARM64)
+- [x] Vectorized hot loops: solid span fill, `SRC_OVER` alpha blending (4/8 pixels at once), `sol_blit`, `StackBlur`, `ARGB <-> BGRA/XRGB` swizzle
+- [x] Automated benchmark suite (`make bench`) measuring MPixels/sec for fills, AA rounded rects, StackBlur, TTF glyph blitting, and full 1080p/4K DE frame compositing
 
 ---
 

@@ -622,6 +622,8 @@ void sol_fill_rect_gradient_linear(sol_surface_t *surf, sol_rect_t rect, int32_t
     int64_t dx;
     int64_t dy;
     int64_t len2;
+    sol_color_t grad_lut[256];
+    int32_t i;
     int32_t row;
     int32_t col;
 
@@ -643,13 +645,17 @@ void sol_fill_rect_gradient_linear(sol_surface_t *surf, sol_rect_t rect, int32_t
         return;
     }
 
+    for (i = 0; i < 256; ++i) {
+        grad_lut[i] = sol_gradient_eval(stops, stop_count, (uint8_t)i, linear_gamma);
+    }
+
     for (row = r.y; row < r.y + r.h; ++row) {
         uint32_t *dst = surf->pixels + (size_t)row * (size_t)surf->stride;
-        int64_t py_term = ((int64_t)row - (int64_t)y0) * dy;
+        int64_t proj = ((int64_t)r.x - (int64_t)x0) * dx + ((int64_t)row - (int64_t)y0) * dy;
 
         for (col = r.x; col < r.x + r.w; ++col) {
-            int64_t proj = ((int64_t)col - (int64_t)x0) * dx + py_term;
             uint8_t t;
+            sol_color_t c;
             if (proj <= 0) {
                 t = 0u;
             } else if (proj >= len2) {
@@ -657,8 +663,9 @@ void sol_fill_rect_gradient_linear(sol_surface_t *surf, sol_rect_t rect, int32_t
             } else {
                 t = (uint8_t)((proj * 255) / len2);
             }
-            sol_color_t c = sol_gradient_eval(stops, stop_count, t, linear_gamma);
+            c = grad_lut[t];
             dst[col] = sol__blend_argb_fast(dst[col], c);
+            proj += dx;
         }
     }
 }
@@ -667,6 +674,8 @@ void sol_fill_rect_gradient_radial(sol_surface_t *surf, sol_rect_t rect, int32_t
                                    int32_t radius, const sol_gradient_stop_t *stops,
                                    size_t stop_count, bool linear_gamma) {
     sol_rect_t r;
+    sol_color_t grad_lut[256];
+    int32_t i;
     int32_t row;
     int32_t col;
 
@@ -684,17 +693,35 @@ void sol_fill_rect_gradient_radial(sol_surface_t *surf, sol_rect_t rect, int32_t
         return;
     }
 
+    for (i = 0; i < 256; ++i) {
+        grad_lut[i] = sol_gradient_eval(stops, stop_count, (uint8_t)i, linear_gamma);
+    }
+
     for (row = r.y; row < r.y + r.h; ++row) {
         uint32_t *dst = surf->pixels + (size_t)row * (size_t)surf->stride;
         int64_t dy = (int64_t)row - (int64_t)cy;
         uint64_t dy2 = (uint64_t)(dy * dy);
+        int64_t dx0 = (int64_t)r.x - (int64_t)cx;
+        uint64_t dist = (uint64_t)sol__isqrt64((uint64_t)(dx0 * dx0) + dy2);
 
         for (col = r.x; col < r.x + r.w; ++col) {
             int64_t dx = (int64_t)col - (int64_t)cx;
-            uint64_t dist = (uint64_t)sol__isqrt64((uint64_t)(dx * dx) + dy2);
-            uint8_t t =
-                (dist >= (uint64_t)radius) ? 255u : (uint8_t)((dist * 255ull) / (uint64_t)radius);
-            sol_color_t c = sol_gradient_eval(stops, stop_count, t, linear_gamma);
+            uint64_t dist2 = (uint64_t)(dx * dx) + dy2;
+            uint8_t t;
+            sol_color_t c;
+
+            if (col <= cx) {
+                while (dist * dist > dist2) {
+                    dist--;
+                }
+            } else {
+                while ((dist + 1u) * (dist + 1u) <= dist2) {
+                    dist++;
+                }
+            }
+
+            t = (dist >= (uint64_t)radius) ? 255u : (uint8_t)((dist * 255ull) / (uint64_t)radius);
+            c = grad_lut[t];
             dst[col] = sol__blend_argb_fast(dst[col], c);
         }
     }

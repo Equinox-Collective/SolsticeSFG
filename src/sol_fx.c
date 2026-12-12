@@ -54,62 +54,69 @@ SOL_PRIVATE void sol__stackblur_span(uint32_t *base, int32_t len, int32_t step, 
         }
     }
 
-    for (pos = 0; pos < len; ++pos) {
-        uint32_t nxt_c;
-        uint32_t old_c;
-        int32_t next_pos;
-        int32_t stack_start;
+    {
+        uint64_t inv32 = ((1ull << 32) + (uint64_t)divsum - 1ull) / (uint64_t)divsum;
 
-        base[(size_t)pos * (size_t)step] =
-            SOL_ARGB(sum_a / divsum, sum_r / divsum, sum_g / divsum, sum_b / divsum);
+        for (pos = 0; pos < len; ++pos) {
+            uint32_t nxt_c;
+            uint32_t old_c;
+            int32_t next_pos;
+            int32_t stack_start;
+            uint32_t oa = (uint32_t)(((uint64_t)sum_a * inv32) >> 32);
+            uint32_t or_ = (uint32_t)(((uint64_t)sum_r * inv32) >> 32);
+            uint32_t og = (uint32_t)(((uint64_t)sum_g * inv32) >> 32);
+            uint32_t ob = (uint32_t)(((uint64_t)sum_b * inv32) >> 32);
 
-        sum_a -= out_a;
-        sum_r -= out_r;
-        sum_g -= out_g;
-        sum_b -= out_b;
+            base[(size_t)pos * (size_t)step] = SOL_ARGB(oa, or_, og, ob);
 
-        stack_start = stack_ptr - rad + div;
-        if (stack_start >= div) {
-            stack_start -= div;
-        }
+            sum_a -= out_a;
+            sum_r -= out_r;
+            sum_g -= out_g;
+            sum_b -= out_b;
 
-        old_c = stack[stack_start];
-        out_a -= SOL_COLOR_A(old_c);
-        out_r -= SOL_COLOR_R(old_c);
-        out_g -= SOL_COLOR_G(old_c);
-        out_b -= SOL_COLOR_B(old_c);
+            stack_start = stack_ptr - rad + div;
+            if (stack_start >= div) {
+                stack_start -= div;
+            }
 
-        next_pos = pos + rad + 1;
-        if (next_pos >= len) {
-            next_pos = len - 1;
-        }
-        nxt_c = base[(size_t)next_pos * (size_t)step];
-        stack[stack_start] = nxt_c;
+            old_c = stack[stack_start];
+            out_a -= SOL_COLOR_A(old_c);
+            out_r -= SOL_COLOR_R(old_c);
+            out_g -= SOL_COLOR_G(old_c);
+            out_b -= SOL_COLOR_B(old_c);
 
-        in_a += SOL_COLOR_A(nxt_c);
-        in_r += SOL_COLOR_R(nxt_c);
-        in_g += SOL_COLOR_G(nxt_c);
-        in_b += SOL_COLOR_B(nxt_c);
+            next_pos = pos + rad + 1;
+            if (next_pos >= len) {
+                next_pos = len - 1;
+            }
+            nxt_c = base[(size_t)next_pos * (size_t)step];
+            stack[stack_start] = nxt_c;
 
-        sum_a += in_a;
-        sum_r += in_r;
-        sum_g += in_g;
-        sum_b += in_b;
+            in_a += SOL_COLOR_A(nxt_c);
+            in_r += SOL_COLOR_R(nxt_c);
+            in_g += SOL_COLOR_G(nxt_c);
+            in_b += SOL_COLOR_B(nxt_c);
 
-        stack_ptr++;
-        if (stack_ptr >= div) {
-            stack_ptr = 0;
-        }
-        {
-            uint32_t mid_c = stack[stack_ptr];
-            out_a += SOL_COLOR_A(mid_c);
-            out_r += SOL_COLOR_R(mid_c);
-            out_g += SOL_COLOR_G(mid_c);
-            out_b += SOL_COLOR_B(mid_c);
-            in_a -= SOL_COLOR_A(mid_c);
-            in_r -= SOL_COLOR_R(mid_c);
-            in_g -= SOL_COLOR_G(mid_c);
-            in_b -= SOL_COLOR_B(mid_c);
+            sum_a += in_a;
+            sum_r += in_r;
+            sum_g += in_g;
+            sum_b += in_b;
+
+            stack_ptr++;
+            if (stack_ptr >= div) {
+                stack_ptr = 0;
+            }
+            {
+                uint32_t mid_c = stack[stack_ptr];
+                out_a += SOL_COLOR_A(mid_c);
+                out_r += SOL_COLOR_R(mid_c);
+                out_g += SOL_COLOR_G(mid_c);
+                out_b += SOL_COLOR_B(mid_c);
+                in_a -= SOL_COLOR_A(mid_c);
+                in_r -= SOL_COLOR_R(mid_c);
+                in_g -= SOL_COLOR_G(mid_c);
+                in_b -= SOL_COLOR_B(mid_c);
+            }
         }
     }
 }

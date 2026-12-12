@@ -79,7 +79,6 @@ void sol_surface_reset_clip(sol_surface_t *surf) {
 
 void sol_clear(sol_surface_t *surf, sol_color_t color) {
     int32_t row;
-    int32_t col;
 
     if (surf == NULL || surf->pixels == NULL) {
         return;
@@ -93,9 +92,7 @@ void sol_clear(sol_surface_t *surf, sol_color_t color) {
             (size_t)(surf->clip.y + row) * (size_t)surf->stride + (size_t)surf->clip.x;
         uint32_t *dst = surf->pixels + row_offset;
 
-        for (col = 0; col < surf->clip.w; ++col) {
-            dst[col] = color;
-        }
+        sol__simd_fill_span(dst, surf->clip.w, color);
     }
 }
 
