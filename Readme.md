@@ -1,6 +1,6 @@
 # SolsticeSFG
 
-[![CI](https://github.com/Equinox-Collective/SolsticeSFG/actions/workflows/ci.yml/badge.svg)](https://github.com/Equinox-Collective/SolsticeSFG/actions/workflows/ci.yml)
+[![CI](https://github.com/Hidotu-Labs/SolsticeSFG/actions/workflows/ci.yml/badge.svg)](https://github.com/Hidotu-Labs/SolsticeSFG/actions/workflows/ci.yml)
 
 SolsticeSFG (Solstice Single-File Graphics) is a pure C99 software 2D rasterizer, vector font engine, and tree-based UI toolkit. It compiles with zero mandatory external dependencies and renders directly into caller-provided `ARGB8888` (`uint32_t *`) pixel buffers.
 

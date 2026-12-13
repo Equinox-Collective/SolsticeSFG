@@ -1,6 +1,6 @@
 /*
  * SolsticeSFG - Solstice Single-File Graphics Library
- * Copyright (c) 2026 Equinox-Collective (ewasion137)
+ * Copyright (c) 2026 Equinox-Collective (ewasion137) + Hidotu-Labs (Offhito)
  * SPDX-License-Identifier: Zlib OR MIT
  */
 
@@ -1220,5 +1220,19 @@ SOL_API uint32_t sol_cpu_features(void);
 SOL_API const char *sol_simd_backend_name(void);
 SOL_API void sol_simd_set_enabled(bool enabled);
 SOL_API bool sol_simd_is_enabled(void);
+
+/* ============================================================================
+ * Phase 10.1: Multithreading & Parallel Work Partitioning (sol_mt.c)
+ * ============================================================================ */
+
+typedef void (*sol_mt_range_fn)(int32_t start, int32_t end, void *user_data);
+
+/* Initialize worker pool (num_threads == 0 auto-detects CPU cores, capped at 16).
+ * Safe no-op under SOL_FREESTANDING or SOL_NO_THREADS (runs single-threaded). */
+SOL_API sol_status_t sol_mt_init(int32_t num_threads);
+SOL_API void sol_mt_shutdown(void);
+SOL_API int32_t sol_mt_thread_count(void);
+SOL_API void sol_mt_parallel_for(int32_t start, int32_t end, int32_t min_grain,
+                                 sol_mt_range_fn fn, void *user_data);
 
 #endif /* SOLSTICESFG_H */

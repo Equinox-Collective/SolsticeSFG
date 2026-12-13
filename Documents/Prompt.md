@@ -6,7 +6,7 @@
 
 ## 1. Project Identity
 * **Name:** SolsticeSFG (Solstice Single-File Graphics)
-* **Organization:** Equinox-Collective
+* **Organization:** Equinox-Collective (ewasion137) + Hidotu-Labs (Offhito)
 * **Language:** Pure C (**C99** strictly). No C++, no GNU extensions, no compiler-specific tricks unless explicitly guarded behind `#ifdef` fallbacks.
 * **License:** Dual-licensed (`Zlib OR MIT`). Never suggest or copy-paste GPL/AGPL/LGPL or copyleft snippets.
 * **Primary Mission:** A lightweight, rock-solid, zero-dependency 2D graphics, font rendering, and UI foundation capable of running anywhere:

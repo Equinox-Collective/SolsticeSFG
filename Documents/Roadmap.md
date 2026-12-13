@@ -236,9 +236,9 @@ Status legend:
 ## Phase 10: v1.1.0 — Multithreading, GPU Command Stream, Animation & Extended Media
 
 ### 10.1 Multithreading & Work Partitioning (`sol_mt.c`)
-- [ ] Task scheduler / thread pool abstraction over Win32 `CreateThread` and POSIX `pthread` (compiled out cleanly under `SOL_FREESTANDING`).
-- [ ] Band / tile splitting for heavy operations (>65k pixels): `sol_blur_rect`, `sol_draw_box_shadow`, `sol_fill_rect_gradient_*`, `sol_blit_scaled`.
-- [ ] Thread safety guards for `sol_ttf.c` shared glyph atlas and rasterizer scratch buffers (mutex / thread-local scratch).
+- [x] Task scheduler / thread pool abstraction over Win32 `CreateThread` and POSIX `pthread` (compiled out cleanly under `SOL_FREESTANDING`).
+- [x] Band / tile splitting for heavy operations (>65k pixels): `sol_blur_rect`, `sol_draw_box_shadow`, `sol_fill_rect_gradient_*`, `sol_blit_scaled`.
+- [x] Thread safety guards for `sol_ttf.c` shared glyph atlas and rasterizer scratch buffers (mutex / thread-local scratch).
 
 ### 10.2 2D Render Command Stream & GPU Backends
 - [ ] Intermediate 2D draw command buffer (`sol_cmd_t` / `sol_cmd_list_t`): record shapes, clips, text quads, gradients, and blits during UI tree traversal.

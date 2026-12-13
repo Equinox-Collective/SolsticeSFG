@@ -1690,7 +1690,7 @@ SOL_PRIVATE bool sol__ttf_alloc_in_atlas(sol__ttf_state_t *st, int32_t w, int32_
     return true;
 }
 
-bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_height,
+SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepoint, int32_t px_height,
                            sol_glyph_bitmap_t *out_glyph) {
     sol__ttf_state_t *st = (sol__ttf_state_t *)ttf_state;
     uint16_t gid;
@@ -1765,6 +1765,7 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
 
             if (!sol__cff_index_get(st->data, &st->cff_charstrings, (size_t)gid, &cs_off,
                                     &cs_len)) {
+
                 return false;
             }
             SOL_MEMSET(&vm, 0, sizeof(vm));
@@ -1772,6 +1773,7 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
             vm.px_height = px_height;
             vm.adv_units = st->cff_default_w;
             if (!sol__cff_exec(&vm, cs_off, cs_len, 0)) {
+
                 return false;
             }
             if (st->hmtx_off == 0u && vm.adv_units > 0) {
@@ -1782,6 +1784,7 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
         } else {
             static const int32_t k_ident[6] = {SOL_FX16_ONE, 0, 0, 0, SOL_FX16_ONE, 0};
             if (!sol__ttf_load_glyf(st, gid, px_height, k_ident, 0)) {
+
                 return false;
             }
         }
@@ -1809,6 +1812,7 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
             out_glyph->pixels = NULL;
             out_glyph->is_1bpp = false;
             out_glyph->lsb_first = false;
+
             return true;
         }
 
@@ -1845,9 +1849,11 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
                           by + 1);
 
             if (bw <= 0 || bh <= 0 || bw > SOL__TTF_MAX_GLYPH_DIM || bh > SOL__TTF_MAX_GLYPH_DIM) {
+
                 return false;
             }
             if ((size_t)(bw + 1) > st->row_cap) {
+
                 return false;
             }
 
@@ -1859,6 +1865,7 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
 
                 /* Rasterize into scratch fallback_bmp first, then copy to atlas if fits */
                 if ((size_t)bw * (size_t)bh > st->fallback_cap) {
+
                     return false;
                 }
                 sol__ttf_rasterize(st, st->fallback_bmp, bx, by, bw, bh);
@@ -1905,10 +1912,20 @@ bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_heigh
                 out_glyph->advance = adv_px;
                 out_glyph->is_1bpp = false;
                 out_glyph->lsb_first = false;
+
                 return true;
             }
         }
     }
+}
+
+bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_height,
+                           sol_glyph_bitmap_t *out_glyph) {
+    bool ok;
+    sol__ttf_lock();
+    ok = sol__ttf_lookup_glyph_unlocked(ttf_state, codepoint, px_height, out_glyph);
+    sol__ttf_unlock();
+    return ok;
 }
 
 sol_status_t sol_font_load_ttf_mem(sol_font_t *font, const uint8_t *data, size_t size,

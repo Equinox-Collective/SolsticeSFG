@@ -1139,6 +1139,7 @@ static void sandbox_paint_cb(sol_window_t *win, void *user_data) {
 }
 
 int main(int argc, char **argv) {
+    sol_mt_init(0);
     sol_window_t *win = sol_window_create("SolsticeSFG Sandbox — UI Stress Test", 800, 540);
     const char *custom_png = (argc > 1) ? argv[1] : NULL;
     sol_event_t ev;
@@ -1439,5 +1440,6 @@ int main(int argc, char **argv) {
 
     txt_showcase_destroy(&s_txt);
     sol_window_destroy(win);
+    sol_mt_shutdown();
     return 0;
 }

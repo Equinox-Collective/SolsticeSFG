@@ -1,6 +1,6 @@
 # ==============================================================================
 #  SolsticeSFG — Master Build System
-#  Equinox-Collective (Zlib OR MIT)
+#  Equinox-Collective (ewasion137) + Hidotu-Labs (Offhito) (Zlib OR MIT)
 # ==============================================================================
 
 PROJECT      := solsticesfg
@@ -117,7 +117,7 @@ SRC_FILES     := $(wildcard $(SRC_DIR)/*.c)
 SRC_HEADERS   := $(wildcard $(SRC_DIR)/*.h)
 BACKEND_SRCS  := $(wildcard $(BACKEND_DIR)/*.c)
 TEST_SRCS     := $(wildcard $(TEST_DIR)/test_*.c)
-EX_SRCS       := $(filter-out $(EX_DIR)/sandbox.c,$(wildcard $(EX_DIR)/*.c))
+EX_SRCS       := $(filter-out $(EX_DIR)/sandbox.c $(EX_DIR)/visual_bench.c,$(wildcard $(EX_DIR)/*.c))
 BENCH_SRCS    := $(wildcard $(BENCH_DIR)/*.c)
 
 AMALG_SRC     := $(TOOLS_DIR)/amalgamate.c
@@ -167,7 +167,7 @@ BASE_LDLIBS   :=
 
 # Math library on Unix
 ifeq ($(IS_WINDOWS),0)
-    BASE_LDLIBS += -lm
+    BASE_LDLIBS += -lm -lpthread
 endif
 
 # Mode-specific flags
@@ -436,6 +436,27 @@ sandbox: $(SANDBOX_BIN)
 ifneq ($(strip $(BACKEND_SRC)),)
 	$(call LOG,RUN,sandbox)
 	$(Q)$(call RUN_PATH,$(SANDBOX_BIN))
+endif
+
+VISUAL_BENCH_BIN := $(BIN_DIR)/visual_bench$(EXE)
+
+.PHONY: visual-bench
+
+$(VISUAL_BENCH_BIN): $(STATIC_LIB) $(EX_DIR)/visual_bench.c $(BACKEND_SRC)
+ifeq ($(strip $(BACKEND_SRC)),)
+	$(call LOG,INFO,No window backend configured for this OS yet.)
+else
+	$(Q)$(call MKDIR_P,$(BIN_DIR))
+	$(call LOG,CC-APP,visual_bench)
+	$(Q)$(CC) $(CPPFLAGS) -I$(BACKEND_DIR) $(CFLAGS) \
+		$(EX_DIR)/visual_bench.c $(BACKEND_SRC) $(STATIC_LIB) \
+		$(LDFLAGS) $(LDLIBS) $(BACKEND_LIBS) -o $(VISUAL_BENCH_BIN)
+endif
+
+visual-bench: $(VISUAL_BENCH_BIN)
+ifneq ($(strip $(BACKEND_SRC)),)
+	$(call LOG,RUN,visual_bench)
+	$(Q)$(call RUN_PATH,$(VISUAL_BENCH_BIN))
 endif
 
 # ------------------------------------------------------------------------------
