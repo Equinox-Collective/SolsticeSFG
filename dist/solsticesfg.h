@@ -24,16 +24,30 @@
 #ifndef SOLSTICESFG_H
 #define SOLSTICESFG_H
 
+#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
+    #define _CRT_SECURE_NO_WARNINGS
+#endif
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#ifndef SOL_FREESTANDING
+    #if !defined(SOL_MALLOC) || !defined(SOL_REALLOC) || !defined(SOL_FREE)
+        #include <stdlib.h>
+    #endif
+    #if !defined(SOL_MEMCPY) || !defined(SOL_MEMSET) || !defined(SOL_MEMMOVE) ||                   \
+        !defined(SOL_MEMCMP)
+        #include <string.h>
+    #endif
+#endif
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define SOL_VERSION_MAJOR 0
-#define SOL_VERSION_MINOR 1
+#define SOL_VERSION_MAJOR 1
+#define SOL_VERSION_MINOR 0
 #define SOL_VERSION_PATCH 0
 
 /* Symbol visibility for shared library builds */
@@ -65,6 +79,39 @@ typedef uint32_t sol_color_t;
 #define SOL_COLOR_G(c) ((uint8_t)(((c) >> 8) & 0xFFu))
 #define SOL_COLOR_B(c) ((uint8_t)((c) & 0xFFu))
 
+/* Built-in Color Constants */
+#define SOL_COLOR_TRANSPARENT ((sol_color_t)0x00000000u)
+#define SOL_COLOR_BLACK ((sol_color_t)0xFF000000u)
+#define SOL_COLOR_WHITE ((sol_color_t)0xFFFFFFFFu)
+#define SOL_COLOR_RED ((sol_color_t)0xFFFF0000u)
+#define SOL_COLOR_GREEN ((sol_color_t)0xFF00FF00u)
+#define SOL_COLOR_BLUE ((sol_color_t)0xFF0000FFu)
+#define SOL_COLOR_YELLOW ((sol_color_t)0xFFFFFF00u)
+#define SOL_COLOR_CYAN ((sol_color_t)0xFF00FFFFu)
+#define SOL_COLOR_MAGENTA ((sol_color_t)0xFFFF00FFu)
+#define SOL_COLOR_ORANGE ((sol_color_t)0xFFFF8800u)
+#define SOL_COLOR_GRAY ((sol_color_t)0xFF808080u)
+#define SOL_COLOR_DARK_GRAY ((sol_color_t)0xFF303030u)
+#define SOL_COLOR_LIGHT_GRAY ((sol_color_t)0xFFC0C0C0u)
+
+typedef enum sol_blend_mode {
+    SOL_BLEND_NONE = 0, /* Direct overwrite (ignores dst, copies src as-is) */
+    SOL_BLEND_SRC_OVER, /* Standard Porter-Duff alpha compositing */
+    SOL_BLEND_SRC_IN,
+    SOL_BLEND_SRC_OUT,
+    SOL_BLEND_SRC_ATOP,
+    SOL_BLEND_DST_OVER,
+    SOL_BLEND_ADD,      /* Additive glow */
+    SOL_BLEND_MULTIPLY, /* Darkening multiply blended by src alpha */
+    SOL_BLEND_SCREEN,   /* Lightening screen blended by src alpha */
+    SOL_BLEND_OVERLAY   /* Contrast overlay blended by src alpha */
+} sol_blend_mode_t;
+
+typedef struct sol_gradient_stop {
+    uint8_t pos; /* 0..255 */
+    sol_color_t color;
+} sol_gradient_stop_t;
+
 typedef enum sol_status {
     SOL_OK = 0,
     SOL_ERR_INVALID_ARG = -1,
@@ -78,6 +125,9 @@ typedef struct sol_rect {
     int32_t h;
 } sol_rect_t;
 
+#define SOL_RECT(x, y, w, h) ((sol_rect_t){(x), (y), (w), (h)})
+#define SOL_SQUARE(x, y, s) ((sol_rect_t){(x), (y), (s), (s)})
+
 typedef struct sol_surface {
     uint32_t *pixels;
     int32_t width;
@@ -86,6 +136,45 @@ typedef struct sol_surface {
     sol_rect_t clip;
 } sol_surface_t;
 
+typedef struct sol_point {
+    int32_t x;
+    int32_t y;
+} sol_point_t;
+
+typedef struct sol_size {
+    int32_t w;
+    int32_t h;
+} sol_size_t;
+
+#define SOL_POINT(x, y) ((sol_point_t){(x), (y)})
+#define SOL_SIZE(w, h) ((sol_size_t){(w), (h)})
+
+#define SOL_CLIP_STACK_MAX 32
+#define SOL_DIRTY_MAX_RECTS 32
+
+typedef struct sol_clip_stack {
+    sol_rect_t rects[SOL_CLIP_STACK_MAX];
+    int32_t depth;
+} sol_clip_stack_t;
+
+typedef struct sol_dirty_tracker {
+    sol_rect_t rects[SOL_DIRTY_MAX_RECTS];
+    int32_t count;
+    sol_rect_t bounds;
+    bool full_redraw;
+} sol_dirty_tracker_t;
+
+typedef struct sol_corner_radii {
+    int32_t tl;
+    int32_t tr;
+    int32_t br;
+    int32_t bl;
+} sol_corner_radii_t;
+
+#define SOL_CORNERS(tl, tr, br, bl) ((sol_corner_radii_t){(tl), (tr), (br), (bl)})
+
+typedef enum sol_line_cap { SOL_CAP_BUTT = 0, SOL_CAP_ROUND, SOL_CAP_SQUARE } sol_line_cap_t;
+
 /* Core & Surface Management */
 SOL_API const char *sol_version_string(void);
 
@@ -93,18 +182,1061 @@ SOL_API sol_status_t sol_surface_init(sol_surface_t *surf, uint32_t *pixels, int
                                       int32_t height, int32_t stride);
 SOL_API void sol_surface_set_clip(sol_surface_t *surf, sol_rect_t clip);
 SOL_API void sol_surface_reset_clip(sol_surface_t *surf);
+SOL_API sol_status_t sol_surface_subview(sol_surface_t *dst, const sol_surface_t *src,
+                                         sol_rect_t region);
+SOL_API void sol_clip_intersect(sol_surface_t *surf, sol_rect_t rect);
+SOL_API void sol_clip_stack_init(sol_clip_stack_t *stack);
+SOL_API sol_status_t sol_push_clip(sol_surface_t *surf, sol_clip_stack_t *stack, sol_rect_t rect);
+SOL_API sol_status_t sol_pop_clip(sol_surface_t *surf, sol_clip_stack_t *stack);
+
+/* Dirty Rectangle Tracker */
+SOL_API sol_status_t sol_dirty_init(sol_dirty_tracker_t *dt, int32_t width, int32_t height);
+SOL_API void sol_dirty_reset(sol_dirty_tracker_t *dt);
+SOL_API void sol_dirty_mark_all(sol_dirty_tracker_t *dt);
+SOL_API void sol_dirty_add(sol_dirty_tracker_t *dt, sol_rect_t rect);
+SOL_API bool sol_dirty_is_empty(const sol_dirty_tracker_t *dt);
+SOL_API sol_rect_t sol_dirty_bounding_box(const sol_dirty_tracker_t *dt);
 
 /* Geometry Helpers */
 SOL_API sol_rect_t sol_rect_intersect(sol_rect_t a, sol_rect_t b);
+SOL_API sol_rect_t sol_rect_union(sol_rect_t a, sol_rect_t b);
+SOL_API sol_rect_t sol_rect_inset(sol_rect_t rect, int32_t dx, int32_t dy);
+SOL_API bool sol_rect_contains_point(sol_rect_t rect, int32_t x, int32_t y);
+SOL_API bool sol_rect_equals(sol_rect_t a, sol_rect_t b);
+
+/* Color & Blending */
+SOL_API sol_color_t sol_color_with_alpha(sol_color_t color, uint8_t alpha);
+SOL_API sol_color_t sol_color_lerp(sol_color_t a, sol_color_t b, uint8_t t);
+SOL_API sol_color_t sol_color_lerp_linear(sol_color_t a, sol_color_t b, uint8_t t);
+SOL_API sol_color_t sol_color_blend(sol_color_t dst, sol_color_t src);
+SOL_API sol_color_t sol_color_blend_mode(sol_color_t dst, sol_color_t src, sol_blend_mode_t mode);
 
 /* Core Pixel Operations */
 SOL_API void sol_clear(sol_surface_t *surf, sol_color_t color);
 SOL_API void sol_put_pixel(sol_surface_t *surf, int32_t x, int32_t y, sol_color_t color);
+SOL_API void sol_blend_pixel(sol_surface_t *surf, int32_t x, int32_t y, sol_color_t color);
 SOL_API sol_color_t sol_get_pixel(const sol_surface_t *surf, int32_t x, int32_t y);
+
+/* Premultiplied Alpha */
+SOL_API sol_color_t sol_color_premul(sol_color_t color);
+SOL_API sol_color_t sol_color_unpremul(sol_color_t premul_color);
+SOL_API sol_color_t sol_color_blend_premul(sol_color_t dst_pm, sol_color_t src_pm);
+
+/* Lines */
+SOL_API void sol_draw_hline(sol_surface_t *surf, int32_t x, int32_t y, int32_t len,
+                            sol_color_t color);
+SOL_API void sol_draw_vline(sol_surface_t *surf, int32_t x, int32_t y, int32_t len,
+                            sol_color_t color);
+SOL_API void sol_draw_line(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                           sol_color_t color);
+
+/* Gamma & Color Spaces */
+SOL_API uint16_t sol_srgb_to_linear(uint8_t srgb);
+SOL_API uint8_t sol_linear_to_srgb(uint16_t linear);
+
+SOL_API sol_color_t sol_color_from_hsv(uint16_t hue_deg, uint8_t sat, uint8_t val, uint8_t alpha);
+SOL_API void sol_color_to_hsv(sol_color_t color, uint16_t *out_hue, uint8_t *out_sat,
+                              uint8_t *out_val);
+SOL_API sol_color_t sol_color_from_hsl(uint16_t hue_deg, uint8_t sat, uint8_t light, uint8_t alpha);
+SOL_API void sol_color_to_hsl(sol_color_t color, uint16_t *out_hue, uint8_t *out_sat,
+                              uint8_t *out_light);
+
+SOL_API sol_status_t sol_color_from_hex(const char *hex, sol_color_t *out_color);
+SOL_API sol_status_t sol_color_to_hex(sol_color_t color, char *out_buf, size_t buf_size,
+                                      bool include_alpha);
+
+SOL_API uint8_t sol_color_luminance(sol_color_t color);
+SOL_API uint32_t sol_color_contrast_x100(sol_color_t a, sol_color_t b);
+
+/* Advanced Pixel & Gradient Blending */
+SOL_API void sol_blend_pixel_mode(sol_surface_t *surf, int32_t x, int32_t y, sol_color_t color,
+                                  sol_blend_mode_t mode);
+SOL_API void sol_fill_rect_blend(sol_surface_t *surf, sol_rect_t rect, sol_color_t color,
+                                 sol_blend_mode_t mode);
+
+SOL_API sol_color_t sol_gradient_eval(const sol_gradient_stop_t *stops, size_t count, uint8_t t,
+                                      bool linear_gamma);
+SOL_API void sol_fill_rect_gradient_linear(sol_surface_t *surf, sol_rect_t rect, int32_t x0,
+                                           int32_t y0, int32_t x1, int32_t y1,
+                                           const sol_gradient_stop_t *stops, size_t stop_count,
+                                           bool linear_gamma);
+SOL_API void sol_fill_rect_gradient_radial(sol_surface_t *surf, sol_rect_t rect, int32_t cx,
+                                           int32_t cy, int32_t radius,
+                                           const sol_gradient_stop_t *stops, size_t stop_count,
+                                           bool linear_gamma);
+SOL_API void sol_fill_rect_gradient_4(sol_surface_t *surf, sol_rect_t rect, sol_color_t tl,
+                                      sol_color_t tr, sol_color_t br, sol_color_t bl);
+
+/* Rectangles, Squares & Gradients */
+SOL_API void sol_fill_rect(sol_surface_t *surf, sol_rect_t rect, sol_color_t color);
+SOL_API void sol_draw_rect(sol_surface_t *surf, sol_rect_t rect, sol_color_t color);
+SOL_API void sol_draw_rect_thick(sol_surface_t *surf, sol_rect_t rect, int32_t thickness,
+                                 sol_color_t color);
+SOL_API void sol_fill_rect_gradient_v(sol_surface_t *surf, sol_rect_t rect, sol_color_t top,
+                                      sol_color_t bottom);
+SOL_API void sol_fill_rect_gradient_h(sol_surface_t *surf, sol_rect_t rect, sol_color_t left,
+                                      sol_color_t right);
+
+/* Rounded Rectangles */
+SOL_API void sol_fill_rounded_rect(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                                   sol_color_t color);
+SOL_API void sol_draw_rounded_rect(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                                   sol_color_t color);
+
+/* Circles & Ellipses */
+SOL_API void sol_fill_circle(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                             sol_color_t color);
+SOL_API void sol_draw_circle(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                             sol_color_t color);
+SOL_API void sol_fill_ellipse(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t rx, int32_t ry,
+                              sol_color_t color);
+SOL_API void sol_draw_ellipse(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t rx, int32_t ry,
+                              sol_color_t color);
+
+/* Triangles */
+SOL_API void sol_draw_triangle(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                               int32_t x2, int32_t y2, sol_color_t color);
+SOL_API void sol_fill_triangle(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                               int32_t x2, int32_t y2, sol_color_t color);
+
+/* Extended Hard-Edged Primitives */
+SOL_API void sol_fill_rounded_rect_ex(sol_surface_t *surf, sol_rect_t rect,
+                                      sol_corner_radii_t radii, sol_color_t color);
+SOL_API void sol_draw_line_dashed(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1,
+                                  int32_t y1, int32_t dash_len, int32_t gap_len, sol_color_t color);
+SOL_API void sol_draw_arc(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                          int32_t start_deg, int32_t end_deg, sol_color_t color);
+SOL_API void sol_fill_pie(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                          int32_t start_deg, int32_t end_deg, sol_color_t color);
+SOL_API void sol_fill_ring(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t inner_radius,
+                           int32_t outer_radius, sol_color_t color);
+
+/* Anti-Aliased Primitives (sol_aa.c) */
+SOL_API void sol_draw_line_aa(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                              sol_color_t color);
+SOL_API void sol_draw_line_thick_aa(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1,
+                                    int32_t y1, int32_t thickness, sol_line_cap_t cap,
+                                    sol_color_t color);
+SOL_API void sol_fill_circle_aa(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                                sol_color_t color);
+SOL_API void sol_draw_circle_aa(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                                int32_t thickness, sol_color_t color);
+SOL_API void sol_fill_ellipse_aa(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t rx,
+                                 int32_t ry, sol_color_t color);
+SOL_API void sol_fill_rounded_rect_aa(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                                      sol_color_t color);
+SOL_API void sol_fill_rounded_rect_ex_aa(sol_surface_t *surf, sol_rect_t rect,
+                                         sol_corner_radii_t radii, sol_color_t color);
+SOL_API void sol_draw_rounded_rect_aa(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                                      int32_t thickness, sol_color_t color);
+SOL_API void sol_fill_triangle_aa(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1,
+                                  int32_t y1, int32_t x2, int32_t y2, sol_color_t color);
+
+/* Visual Effects (sol_fx.c) */
+SOL_API void sol_blur_rect(sol_surface_t *surf, sol_rect_t rect, int32_t radius);
+SOL_API void sol_blur_rounded_rect(sol_surface_t *surf, sol_rect_t rect, int32_t corner_radius,
+                                   int32_t blur_radius);
+SOL_API void sol_draw_box_shadow(sol_surface_t *surf, sol_rect_t rect, int32_t corner_radius,
+                                 int32_t offset_x, int32_t offset_y, int32_t blur_radius,
+                                 int32_t spread, sol_color_t color);
+SOL_API void sol_apply_noise(sol_surface_t *surf, sol_rect_t rect, uint8_t amount, uint32_t seed);
+
+/* ============================================================================
+ * Phase 1.2: Freestanding Memory & Arena Allocator
+ * ============================================================================ */
+
+/* Pure C99 zero-libc memory fallbacks (used automatically under SOL_FREESTANDING) */
+SOL_API void *sol__memcpy(void *dst, const void *src, size_t n);
+SOL_API void *sol__memset(void *dst, int val, size_t n);
+SOL_API void *sol__memmove(void *dst, const void *src, size_t n);
+SOL_API int sol__memcmp(const void *a, const void *b, size_t n);
+
+#ifdef SOL_FREESTANDING
+    #ifndef SOL_MALLOC
+        #define SOL_MALLOC(sz) ((void)(sz), (void *)0)
+    #endif
+    #ifndef SOL_REALLOC
+        #define SOL_REALLOC(ptr, sz) ((void)(ptr), (void)(sz), (void *)0)
+    #endif
+    #ifndef SOL_FREE
+        #define SOL_FREE(ptr) ((void)(ptr))
+    #endif
+    #ifndef SOL_MEMCPY
+        #define SOL_MEMCPY(dst, src, n) sol__memcpy((dst), (src), (n))
+    #endif
+    #ifndef SOL_MEMSET
+        #define SOL_MEMSET(dst, val, n) sol__memset((dst), (val), (n))
+    #endif
+    #ifndef SOL_MEMMOVE
+        #define SOL_MEMMOVE(dst, src, n) sol__memmove((dst), (src), (n))
+    #endif
+    #ifndef SOL_MEMCMP
+        #define SOL_MEMCMP(a, b, n) sol__memcmp((a), (b), (n))
+    #endif
+#else
+    #ifndef SOL_MALLOC
+        #define SOL_MALLOC(sz) malloc(sz)
+    #endif
+    #ifndef SOL_REALLOC
+        #define SOL_REALLOC(ptr, sz) realloc((ptr), (sz))
+    #endif
+    #ifndef SOL_FREE
+        #define SOL_FREE(ptr) free(ptr)
+    #endif
+    #ifndef SOL_MEMCPY
+        #define SOL_MEMCPY(dst, src, n) memcpy((dst), (src), (n))
+    #endif
+    #ifndef SOL_MEMSET
+        #define SOL_MEMSET(dst, val, n) memset((dst), (val), (n))
+    #endif
+    #ifndef SOL_MEMMOVE
+        #define SOL_MEMMOVE(dst, src, n) memmove((dst), (src), (n))
+    #endif
+    #ifndef SOL_MEMCMP
+        #define SOL_MEMCMP(a, b, n) memcmp((a), (b), (n))
+    #endif
+#endif
+
+/* Caller-backed Arena / Bump Allocator (zero fragmentation, instant reset) */
+typedef struct sol_arena {
+    uint8_t *base;
+    size_t capacity;
+    size_t offset;
+} sol_arena_t;
+
+SOL_API sol_status_t sol_arena_init(sol_arena_t *arena, void *buffer, size_t capacity);
+SOL_API void *sol_arena_alloc(sol_arena_t *arena, size_t size);
+SOL_API void *sol_arena_alloc_aligned(sol_arena_t *arena, size_t size, size_t align);
+SOL_API void *sol_arena_calloc(sol_arena_t *arena, size_t count, size_t size);
+SOL_API void sol_arena_reset(sol_arena_t *arena);
+SOL_API size_t sol_arena_remaining(const sol_arena_t *arena);
+SOL_API size_t sol_arena_mark(const sol_arena_t *arena);
+SOL_API void sol_arena_rewind(sol_arena_t *arena, size_t mark);
+
+/* ============================================================================
+ * Phase 1.3: Multi-Format Framebuffer Conversion
+ * ============================================================================ */
+
+typedef enum sol_pixel_format {
+    SOL_FMT_ARGB8888 = 0, /* Canonical internal format: 0xAARRGGBB */
+    SOL_FMT_XRGB8888,     /* Linux DRM/KMS, X11, Windows DIB */
+    SOL_FMT_RGBA8888,     /* OpenGL / Wayland / macOS */
+    SOL_FMT_BGRA8888,     /* Little-endian byte order on DRM/Wayland/Win32 */
+    SOL_FMT_ABGR8888,     /* 0xAABBGGRR */
+    SOL_FMT_RGB888,       /* 24-bit packed: R, G, B */
+    SOL_FMT_BGR888,       /* 24-bit packed: B, G, R */
+    SOL_FMT_RGB565,       /* 16-bit embedded / VESA BIOS */
+    SOL_FMT_BGR565,       /* 16-bit BGR565 */
+    SOL_FMT_A8,           /* 8-bit alpha mask (extracts A) */
+    SOL_FMT_GRAY8         /* 8-bit grayscale luminance (BT.601) */
+} sol_pixel_format_t;
+
+SOL_API int32_t sol_format_bpp(sol_pixel_format_t fmt);
+SOL_API sol_status_t sol_convert_row(void *dst, sol_pixel_format_t dst_fmt,
+                                     const uint32_t *src_argb, int32_t width);
+SOL_API sol_status_t sol_convert_row_dithered(void *dst, sol_pixel_format_t dst_fmt,
+                                              const uint32_t *src_argb, int32_t width, int32_t y);
+SOL_API sol_status_t sol_present_to_buffer(void *dst_pixels, int32_t dst_stride_bytes,
+                                           sol_pixel_format_t dst_fmt, const sol_surface_t *src,
+                                           bool dither);
+
+/* ============================================================================
+ * Phase 3.3: Vector Paths, Bezier Curves, Polygons & Stroke Expander
+ * ============================================================================ */
+
+typedef enum sol_fill_rule { SOL_FILL_EVEN_ODD = 0, SOL_FILL_NON_ZERO } sol_fill_rule_t;
+
+typedef enum sol_line_join { SOL_JOIN_MITER = 0, SOL_JOIN_BEVEL, SOL_JOIN_ROUND } sol_line_join_t;
+
+#define SOL_PATH_CHUNK_CAP 32
+
+typedef struct sol_path_chunk {
+    sol_point_t pts[SOL_PATH_CHUNK_CAP];
+    size_t count;
+    struct sol_path_chunk *next;
+} sol_path_chunk_t;
+
+typedef struct sol_path_subpath {
+    sol_path_chunk_t *head;
+    sol_path_chunk_t *tail;
+    size_t point_count;
+    bool closed;
+    struct sol_path_subpath *next;
+} sol_path_subpath_t;
+
+typedef struct sol_path {
+    sol_arena_t *arena;
+    sol_path_subpath_t *subpaths;
+    sol_path_subpath_t *curr;
+    sol_point_t curr_pt;
+    bool has_curr;
+    bool oom;
+} sol_path_t;
+
+/* Standalone Bezier Curves */
+SOL_API void sol_draw_quad_bezier(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t cx,
+                                  int32_t cy, int32_t x1, int32_t y1, sol_color_t color, bool aa);
+SOL_API void sol_draw_cubic_bezier(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t c1x,
+                                   int32_t c1y, int32_t c2x, int32_t c2y, int32_t x1, int32_t y1,
+                                   sol_color_t color, bool aa);
+
+/* Path Builder (Arena-backed, zero heap malloc) */
+SOL_API sol_status_t sol_path_init(sol_path_t *path, sol_arena_t *arena);
+SOL_API void sol_path_reset(sol_path_t *path);
+SOL_API sol_status_t sol_path_move_to(sol_path_t *path, int32_t x, int32_t y);
+SOL_API sol_status_t sol_path_line_to(sol_path_t *path, int32_t x, int32_t y);
+SOL_API sol_status_t sol_path_quad_to(sol_path_t *path, int32_t cx, int32_t cy, int32_t x,
+                                      int32_t y);
+SOL_API sol_status_t sol_path_cubic_to(sol_path_t *path, int32_t c1x, int32_t c1y, int32_t c2x,
+                                       int32_t c2y, int32_t x, int32_t y);
+SOL_API sol_status_t sol_path_arc_to(sol_path_t *path, int32_t cx, int32_t cy, int32_t rx,
+                                     int32_t ry, int32_t start_deg, int32_t end_deg);
+SOL_API sol_status_t sol_path_close(sol_path_t *path);
+
+/* Polygon & Path Rasterization */
+SOL_API void sol_fill_polygon(sol_surface_t *surf, const sol_point_t *pts, size_t count,
+                              sol_fill_rule_t rule, sol_color_t color, sol_arena_t *scratch,
+                              bool aa);
+SOL_API void sol_fill_path(sol_surface_t *surf, const sol_path_t *path, sol_fill_rule_t rule,
+                           sol_color_t color, sol_arena_t *scratch, bool aa);
+SOL_API void sol_stroke_path(sol_surface_t *surf, const sol_path_t *path, int32_t thickness,
+                             sol_line_cap_t cap, sol_line_join_t join, sol_color_t color,
+                             sol_arena_t *scratch);
+
+/* ============================================================================
+ * Phase 4.1: Surface Blitting, 9-Slice, Scaling & 2x3 Affine Transforms
+ * ============================================================================ */
+
+typedef struct sol_9slice {
+    int32_t left;
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+} sol_9slice_t;
+
+#define SOL_9SLICE(l, t, r, b) ((sol_9slice_t){(l), (t), (r), (b)})
+
+/* 2x3 Affine matrix in 16.16 fixed-point: [a, b, tx, c, d, ty] */
+typedef struct sol_mat2x3 {
+    int32_t m[6];
+} sol_mat2x3_t;
+
+SOL_API sol_mat2x3_t sol_mat2x3_identity(void);
+SOL_API sol_mat2x3_t sol_mat2x3_translate(int32_t tx, int32_t ty);
+SOL_API sol_mat2x3_t sol_mat2x3_scale_fp16(int32_t sx_fp16, int32_t sy_fp16);
+SOL_API sol_mat2x3_t sol_mat2x3_rotate_deg(int32_t deg);
+SOL_API sol_mat2x3_t sol_mat2x3_mul(sol_mat2x3_t a, sol_mat2x3_t b);
+
+/* Core Blitting */
+SOL_API void sol_blit(sol_surface_t *dst, int32_t dx, int32_t dy, const sol_surface_t *src);
+SOL_API void sol_blit_rect(sol_surface_t *dst, int32_t dx, int32_t dy, const sol_surface_t *src,
+                           sol_rect_t src_rect, sol_blend_mode_t mode);
+SOL_API void sol_blit_tinted(sol_surface_t *dst, int32_t dx, int32_t dy, const sol_surface_t *src,
+                             sol_rect_t src_rect, sol_color_t tint);
+SOL_API void sol_blit_alpha_mask(sol_surface_t *dst, int32_t dx, int32_t dy, const uint8_t *mask,
+                                 int32_t mask_w, int32_t mask_h, int32_t mask_stride,
+                                 sol_rect_t src_rect, sol_color_t color);
+
+/* Scaling, 9-Slice & Affine Blit */
+SOL_API void sol_blit_scaled(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_t *src,
+                             sol_rect_t src_rect, bool bilinear, sol_blend_mode_t mode);
+SOL_API void sol_blit_9slice(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_t *src,
+                             sol_rect_t src_rect, sol_9slice_t margins, bool bilinear,
+                             sol_blend_mode_t mode);
+SOL_API void sol_blit_transformed(sol_surface_t *dst, const sol_surface_t *src, sol_rect_t src_rect,
+                                  sol_mat2x3_t transform, bool bilinear, sol_blend_mode_t mode);
+
+/* Orientation Helpers */
+SOL_API void sol_surface_flip_h(sol_surface_t *surf);
+SOL_API void sol_surface_flip_v(sol_surface_t *surf);
+SOL_API sol_status_t sol_surface_rotate_90(sol_surface_t *dst, const sol_surface_t *src,
+                                           int32_t cw_turns);
+
+/* ============================================================================
+ * Phase 4.2: Zero-Dependency Image Decoders & Encoders
+ * ============================================================================ */
+
+typedef enum sol_image_format {
+    SOL_IMG_UNKNOWN = 0,
+    SOL_IMG_PPM,
+    SOL_IMG_BMP,
+    SOL_IMG_TGA,
+    SOL_IMG_QOI,
+    SOL_IMG_PNG
+} sol_image_format_t;
+
+typedef struct sol_image {
+    sol_surface_t surface;
+    uint32_t *pixels;
+    bool owns_memory;
+} sol_image_t;
+
+SOL_API void sol_image_destroy(sol_image_t *img);
+SOL_API sol_image_format_t sol_image_detect(const uint8_t *data, size_t size);
+
+/* In-Memory Decoders (pass arena != NULL for freestanding/zero-heap, or NULL for SOL_MALLOC) */
+SOL_API sol_status_t sol_image_load_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                        sol_arena_t *arena);
+SOL_API sol_status_t sol_image_load_ppm_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                            sol_arena_t *arena);
+SOL_API sol_status_t sol_image_load_bmp_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                            sol_arena_t *arena);
+SOL_API sol_status_t sol_image_load_tga_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                            sol_arena_t *arena);
+SOL_API sol_status_t sol_image_load_qoi_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                            sol_arena_t *arena);
+SOL_API sol_status_t sol_image_load_png_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                            sol_arena_t *arena);
+
+/* In-Memory Encoders (pass out_buf == NULL to query required buffer size) */
+SOL_API sol_status_t sol_image_encode_ppm(const sol_surface_t *surf, uint8_t *out_buf,
+                                          size_t capacity, size_t *out_written);
+SOL_API sol_status_t sol_image_encode_bmp(const sol_surface_t *surf, uint8_t *out_buf,
+                                          size_t capacity, size_t *out_written);
+SOL_API sol_status_t sol_image_encode_tga(const sol_surface_t *surf, uint8_t *out_buf,
+                                          size_t capacity, size_t *out_written);
+SOL_API sol_status_t sol_image_encode_qoi(const sol_surface_t *surf, uint8_t *out_buf,
+                                          size_t capacity, size_t *out_written);
+SOL_API sol_status_t sol_image_encode_png(const sol_surface_t *surf, uint8_t *out_buf,
+                                          size_t capacity, size_t *out_written);
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+SOL_API sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t *arena);
+SOL_API sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *path,
+                                         sol_image_format_t fmt);
+#endif
+
+/* ============================================================================
+ * Phase 5.1 & 5.2: Unicode, UTF-8 / UTF-16 & Bitmap / Console Fonts
+ * ============================================================================ */
+
+#define SOL_UNICODE_REPLACEMENT 0xFFFDu
+
+/* UTF-8 / UTF-16 / Codepoint Helpers (sol_utf8.c) */
+SOL_API bool sol_utf8_next(const char **cursor, const char *end, uint32_t *out_cp);
+SOL_API size_t sol_utf8_encode(uint32_t cp, char out_buf[4]);
+SOL_API size_t sol_utf8_strlen(const char *str, size_t byte_len);
+
+SOL_API size_t sol_utf16_to_utf8(const uint16_t *src, size_t src_len, char *dst, size_t dst_cap);
+SOL_API size_t sol_utf8_to_utf16(const char *src, size_t src_bytes, uint16_t *dst, size_t dst_cap);
+
+SOL_API bool sol_cp_is_ascii(uint32_t cp);
+SOL_API bool sol_cp_is_space(uint32_t cp);
+SOL_API bool sol_cp_is_breakable(uint32_t cp);
+SOL_API bool sol_cp_is_zero_width(uint32_t cp);
+SOL_API bool sol_cp_is_wide(uint32_t cp);
+
+/* Unified Font & Bitmap/Console Font Loaders (sol_font.c) */
+typedef enum sol_font_kind {
+    SOL_FONT_NONE = 0,
+    SOL_FONT_BITMAP,
+    SOL_FONT_PSF,
+    SOL_FONT_HEX,
+    SOL_FONT_BDF,
+    SOL_FONT_TTF
+} sol_font_kind_t;
+
+typedef struct sol_font_map_entry {
+    uint32_t codepoint;
+    uint32_t glyph_index;
+} sol_font_map_entry_t;
+
+typedef struct sol_glyph_bitmap {
+    int32_t width;
+    int32_t height;
+    int32_t bearing_x;
+    int32_t bearing_y;
+    int32_t advance;
+    int32_t pitch;
+    const uint8_t *pixels; /* 8-bit alpha coverage or 1bpp packed depending on is_1bpp */
+    bool is_1bpp;
+    bool lsb_first;
+} sol_glyph_bitmap_t;
+
+typedef struct sol_font {
+    sol_font_kind_t kind;
+    int32_t pixel_height;
+    int32_t ascent;
+    int32_t descent;
+    int32_t line_gap;
+
+    /* Fixed/Bitmap/PSF/HEX/BDF backing data */
+    int32_t cell_w;
+    int32_t cell_h;
+    int32_t bytes_per_row;
+    int32_t glyph_bytes;
+    uint32_t first_cp;
+    uint32_t glyph_count;
+    bool lsb_first;
+
+    const uint8_t *glyph_data;
+    uint8_t *owned_glyph_data;
+    sol_font_map_entry_t *unicode_map;
+    size_t unicode_map_count;
+
+    /* Optional per-glyph metrics for variable-width BDF/HEX fonts */
+    int16_t *glyph_advances;
+    int16_t *glyph_widths;
+    int16_t *glyph_heights;
+    int16_t *glyph_xoff;
+    int16_t *glyph_yoff;
+    uint32_t *glyph_offsets;
+
+    /* Opaque TTF/OTF engine handle (Phase 5.3) */
+    void *ttf_state;
+
+    bool owns_memory;
+    struct sol_font *fallback;
+} sol_font_t;
+
+SOL_API void sol_font_destroy(sol_font_t *font);
+SOL_API void sol_font_set_fallback(sol_font_t *font, sol_font_t *fallback);
+
+/* Register caller-owned raw 8x8 / 8x16 / WxH 1bpp font table (zero allocations) */
+SOL_API sol_status_t sol_font_init_bitmap(sol_font_t *font, const uint8_t *glyph_table,
+                                          int32_t width, int32_t height, uint32_t first_cp,
+                                          uint32_t glyph_count, bool lsb_first);
+
+/* Loaders from memory (arena != NULL for freestanding/zero-heap, or NULL for SOL_MALLOC) */
+SOL_API sol_status_t sol_font_load_psf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_hex_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_bdf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           sol_arena_t *arena);
+
+/* Low-level glyph lookup & scaled bitmap stamp */
+SOL_API bool sol_font_lookup_glyph(const sol_font_t *font, uint32_t codepoint,
+                                   sol_glyph_bitmap_t *out_glyph, const sol_font_t **out_font);
+SOL_API void sol_draw_glyph_bitmap(sol_surface_t *surf, int32_t x, int32_t y,
+                                   const sol_glyph_bitmap_t *glyph, int32_t scale,
+                                   sol_color_t color);
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+SOL_API sol_status_t sol_font_load_psf_file(sol_font_t *font, const char *path, sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_hex_file(sol_font_t *font, const char *path, sol_arena_t *arena);
+SOL_API sol_status_t sol_font_load_bdf_file(sol_font_t *font, const char *path, sol_arena_t *arena);
+#endif
+
+/* Vector Font Engine (.ttf / .otf — pure C99, zero FreeType) */
+SOL_API sol_status_t sol_font_load_ttf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                           int32_t default_px_height, sol_arena_t *arena);
+SOL_API sol_status_t sol_font_set_size(sol_font_t *font, int32_t px_height);
+SOL_API int32_t sol_font_get_kerning(const sol_font_t *font, uint32_t cp_left, uint32_t cp_right,
+                                     int32_t px_height);
+SOL_API bool sol_font_lookup_glyph_sized(sol_font_t *font, uint32_t codepoint, int32_t px_height,
+                                         sol_glyph_bitmap_t *out_glyph,
+                                         const sol_font_t **out_font);
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+SOL_API sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path,
+                                            int32_t default_px_height, sol_arena_t *arena);
+#endif
 
 #ifdef __cplusplus
 }
 #endif
+
+/* ============================================================================
+ * Phase 5.4: Text Measurement, Layout & Rich Rendering (sol_text.c)
+ * ============================================================================ */
+
+typedef enum sol_text_align {
+    SOL_ALIGN_LEFT = 0,
+    SOL_ALIGN_CENTER,
+    SOL_ALIGN_RIGHT
+} sol_text_align_t;
+
+typedef enum sol_text_valign {
+    SOL_VALIGN_TOP = 0,
+    SOL_VALIGN_MIDDLE,
+    SOL_VALIGN_BOTTOM
+} sol_text_valign_t;
+
+typedef enum sol_text_wrap { SOL_WRAP_NONE = 0, SOL_WRAP_WORD, SOL_WRAP_CHAR } sol_text_wrap_t;
+
+enum sol_text_flags {
+    SOL_TEXT_BOLD = 1u << 0,
+    SOL_TEXT_ITALIC = 1u << 1,
+    SOL_TEXT_UNDERLINE = 1u << 2,
+    SOL_TEXT_STRIKETHROUGH = 1u << 3,
+    SOL_TEXT_ELLIPSIS = 1u << 4
+};
+
+typedef struct sol_text_style {
+    int32_t px_height; /* 0 = use font->pixel_height */
+    int32_t letter_spacing;
+    int32_t line_spacing;
+    uint32_t flags;
+    sol_color_t color;
+
+    /* Optional gradient fill across text (NULL = solid color) */
+    const sol_gradient_stop_t *gradient_stops;
+    size_t gradient_stop_count;
+    bool gradient_vertical;
+    bool gradient_linear_gamma;
+    uint8_t gradient_offset; /* 0..255 phase shift for animated shimmering */
+
+    /* Drop shadow & crisp outline (alpha == 0 disables) */
+    sol_color_t shadow_color;
+    int32_t shadow_x;
+    int32_t shadow_y;
+    sol_color_t outline_color;
+    int32_t outline_px;
+
+    /* Byte-range selection highlight (sel_start < sel_end && alpha > 0) */
+    sol_color_t selection_bg;
+    size_t sel_start;
+    size_t sel_end;
+} sol_text_style_t;
+
+typedef struct sol_text_metrics {
+    int32_t width;
+    int32_t height;
+    int32_t line_count;
+    int32_t ascent;
+    int32_t descent;
+} sol_text_metrics_t;
+
+SOL_API sol_text_style_t sol_text_style_default(sol_color_t color);
+
+SOL_API void sol_text_measure(sol_font_t *font, const char *utf8, size_t byte_len,
+                              const sol_text_style_t *style, int32_t max_width,
+                              sol_text_wrap_t wrap, sol_text_metrics_t *out_metrics);
+
+SOL_API void sol_text_draw(sol_surface_t *surf, sol_font_t *font, int32_t x, int32_t y,
+                           const char *utf8, size_t byte_len, const sol_text_style_t *style);
+
+SOL_API void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box,
+                               const char *utf8, size_t byte_len, const sol_text_style_t *style,
+                               sol_text_align_t align, sol_text_valign_t valign,
+                               sol_text_wrap_t wrap);
+
+SOL_API size_t sol_text_hit_test(sol_font_t *font, const char *utf8, size_t byte_len,
+                                 const sol_text_style_t *style, int32_t max_width,
+                                 sol_text_wrap_t wrap, int32_t rel_x, int32_t rel_y);
+
+SOL_API sol_rect_t sol_text_cursor_rect(sol_font_t *font, const char *utf8, size_t byte_len,
+                                        const sol_text_style_t *style, int32_t max_width,
+                                        sol_text_wrap_t wrap, size_t byte_cursor);
+
+/* ============================================================================
+ * Phase 6.1: Tree-Based Flexbox Layout Engine (sol_layout.c)
+ * ============================================================================ */
+
+typedef enum sol_layout_dir { SOL_DIR_ROW = 0, SOL_DIR_COL } sol_layout_dir_t;
+
+typedef enum sol_dim_kind {
+    SOL_DIM_AUTO = 0, /* Fit content / intrinsic size */
+    SOL_DIM_PX,       /* Fixed pixels */
+    SOL_DIM_GROW,     /* Expand proportionally to share remaining space */
+    SOL_DIM_PCT       /* Percentage (0..100) of parent content box */
+} sol_dim_kind_t;
+
+typedef struct sol_dim {
+    sol_dim_kind_t kind;
+    int32_t val;
+} sol_dim_t;
+
+#define SOL_AUTO() ((sol_dim_t){SOL_DIM_AUTO, 0})
+#define SOL_PX(v) ((sol_dim_t){SOL_DIM_PX, (v)})
+#define SOL_GROW(w) ((sol_dim_t){SOL_DIM_GROW, (w) > 0 ? (w) : 1})
+#define SOL_PCT(p) ((sol_dim_t){SOL_DIM_PCT, (p)})
+
+typedef enum sol_main_align {
+    SOL_MAIN_START = 0,
+    SOL_MAIN_CENTER,
+    SOL_MAIN_END,
+    SOL_MAIN_SPACE_BETWEEN,
+    SOL_MAIN_SPACE_AROUND
+} sol_main_align_t;
+
+typedef enum sol_cross_align {
+    SOL_CROSS_START = 0,
+    SOL_CROSS_CENTER,
+    SOL_CROSS_END,
+    SOL_CROSS_STRETCH
+} sol_cross_align_t;
+
+typedef struct sol_padding {
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+    int32_t left;
+} sol_padding_t;
+
+#define SOL_PAD(t, r, b, l) ((sol_padding_t){(t), (r), (b), (l)})
+#define SOL_PAD_ALL(v) ((sol_padding_t){(v), (v), (v), (v)})
+
+typedef struct sol_layout_style {
+    sol_layout_dir_t dir;
+    sol_dim_t width;
+    sol_dim_t height;
+    int32_t min_w;
+    int32_t min_h;
+    int32_t max_w; /* 0 = unlimited */
+    int32_t max_h; /* 0 = unlimited */
+    sol_padding_t pad;
+    int32_t gap;
+    sol_main_align_t main_align;
+    sol_cross_align_t cross_align;
+
+    bool floating; /* Positioned relative to parent via float_x / float_y */
+    int32_t float_x;
+    int32_t float_y;
+    bool hidden; /* Excluded from layout & hit-testing */
+} sol_layout_style_t;
+
+typedef struct sol_node sol_node_t;
+
+typedef void (*sol_node_measure_fn)(sol_node_t *node, int32_t avail_w, int32_t avail_h,
+                                    int32_t *out_w, int32_t *out_h);
+
+struct sol_node {
+    sol_node_t *parent;
+    sol_node_t *first_child;
+    sol_node_t *last_child;
+    sol_node_t *next_sibling;
+    sol_node_t *prev_sibling;
+
+    sol_layout_style_t style;
+    int32_t intrinsic_w;
+    int32_t intrinsic_h;
+    sol_node_measure_fn measure;
+    void *user_data;
+
+    /* Computed output coordinates in surface space */
+    sol_rect_t rect;
+    sol_rect_t content_rect;
+    int32_t resolved_w;
+    int32_t resolved_h;
+};
+
+SOL_API sol_layout_style_t sol_layout_style_default(void);
+SOL_API void sol_node_init(sol_node_t *node);
+SOL_API void sol_node_add_child(sol_node_t *parent, sol_node_t *child);
+SOL_API void sol_node_remove(sol_node_t *node);
+
+SOL_API void sol_layout_compute(sol_node_t *root, sol_rect_t bounds);
+SOL_API sol_node_t *sol_node_hit_test(sol_node_t *root, int32_t x, int32_t y);
+
+/* ============================================================================
+ * Phase 6.2: Tree-Based UI Toolkit & Widgets (sol_ui.c)
+ * ============================================================================ */
+
+typedef enum sol_key {
+    SOL_KEY_NONE = 0,
+    SOL_KEY_SPACE = 32,
+
+    SOL_KEY_0 = '0',
+    SOL_KEY_1 = '1',
+    SOL_KEY_2 = '2',
+    SOL_KEY_3 = '3',
+    SOL_KEY_4 = '4',
+    SOL_KEY_5 = '5',
+    SOL_KEY_6 = '6',
+    SOL_KEY_7 = '7',
+    SOL_KEY_8 = '8',
+    SOL_KEY_9 = '9',
+
+    SOL_KEY_A = 'A',
+    SOL_KEY_B = 'B',
+    SOL_KEY_C = 'C',
+    SOL_KEY_D = 'D',
+    SOL_KEY_E = 'E',
+    SOL_KEY_F = 'F',
+    SOL_KEY_G = 'G',
+    SOL_KEY_H = 'H',
+    SOL_KEY_I = 'I',
+    SOL_KEY_J = 'J',
+    SOL_KEY_K = 'K',
+    SOL_KEY_L = 'L',
+    SOL_KEY_M = 'M',
+    SOL_KEY_N = 'N',
+    SOL_KEY_O = 'O',
+    SOL_KEY_P = 'P',
+    SOL_KEY_Q = 'Q',
+    SOL_KEY_R = 'R',
+    SOL_KEY_S = 'S',
+    SOL_KEY_T = 'T',
+    SOL_KEY_U = 'U',
+    SOL_KEY_V = 'V',
+    SOL_KEY_W = 'W',
+    SOL_KEY_X = 'X',
+    SOL_KEY_Y = 'Y',
+    SOL_KEY_Z = 'Z',
+
+    SOL_KEY_BACKSPACE = 256,
+    SOL_KEY_DELETE,
+    SOL_KEY_ENTER,
+    SOL_KEY_TAB,
+    SOL_KEY_ESCAPE,
+    SOL_KEY_LEFT,
+    SOL_KEY_RIGHT,
+    SOL_KEY_UP,
+    SOL_KEY_DOWN,
+    SOL_KEY_HOME,
+    SOL_KEY_END,
+    SOL_KEY_PAGE_UP,
+    SOL_KEY_PAGE_DOWN,
+    SOL_KEY_MINUS,
+    SOL_KEY_EQUAL,
+    SOL_KEY_LBRACKET,
+    SOL_KEY_RBRACKET,
+    SOL_KEY_COMMA,
+    SOL_KEY_PERIOD,
+    SOL_KEY_SLASH,
+    SOL_KEY_F1,
+    SOL_KEY_F2,
+    SOL_KEY_F3,
+    SOL_KEY_F4,
+    SOL_KEY_F5,
+    SOL_KEY_F6,
+    SOL_KEY_F7,
+    SOL_KEY_F8,
+    SOL_KEY_F9,
+    SOL_KEY_F10,
+    SOL_KEY_F11,
+    SOL_KEY_F12
+} sol_key_t;
+
+enum sol_key_mods { SOL_MOD_SHIFT = 1u << 0, SOL_MOD_CTRL = 1u << 1, SOL_MOD_ALT = 1u << 2 };
+
+enum sol_mouse_mask { SOL_BTN_LEFT = 1u << 0, SOL_BTN_RIGHT = 1u << 1, SOL_BTN_MIDDLE = 1u << 2 };
+
+typedef struct sol_input {
+    int32_t mouse_x;
+    int32_t mouse_y;
+    int32_t wheel_y; /* +1 up, -1 down */
+    uint32_t mouse_down;
+    uint32_t mouse_pressed;
+    uint32_t mouse_released;
+
+    sol_key_t key_pressed;
+    uint32_t key_mods;
+
+    char text_utf8[32];
+    uint8_t text_len;
+    uint64_t now_ms;
+} sol_input_t;
+
+typedef struct sol_theme {
+    sol_color_t bg;
+    sol_color_t panel_bg;
+    sol_color_t panel_border;
+    sol_color_t widget_bg;
+    sol_color_t widget_hover;
+    sol_color_t widget_press;
+    sol_color_t accent;
+    sol_color_t accent_hover;
+    sol_color_t accent_press;
+    sol_color_t text;
+    sol_color_t text_muted;
+    sol_color_t input_bg;
+    sol_color_t selection_bg;
+    sol_color_t shadow;
+    int32_t radius;
+    int32_t font_size;
+} sol_theme_t;
+
+typedef enum sol_widget_kind {
+    SOL_WIDGET_BOX = 0,
+    SOL_WIDGET_LABEL,
+    SOL_WIDGET_BUTTON,
+    SOL_WIDGET_CHECKBOX,
+    SOL_WIDGET_TOGGLE,
+    SOL_WIDGET_SLIDER,
+    SOL_WIDGET_PROGRESS,
+    SOL_WIDGET_TEXT_INPUT,
+    SOL_WIDGET_SCROLL,
+    SOL_WIDGET_WINDOW,
+    SOL_WIDGET_SEPARATOR,
+    SOL_WIDGET_MENU,
+    SOL_WIDGET_DOCK,
+    SOL_WIDGET_WORKSPACES,
+    SOL_WIDGET_TRAY_ICON,
+    SOL_WIDGET_RADIO,
+    SOL_WIDGET_TABS,
+    SOL_WIDGET_MODAL,
+    SOL_WIDGET_CANVAS
+} sol_widget_kind_t;
+
+typedef struct sol_widget sol_widget_t;
+typedef void (*sol_widget_draw_fn)(const sol_widget_t *w, sol_surface_t *surf, sol_rect_t rect,
+                                   void *user_data);
+
+struct sol_widget {
+    sol_node_t node; /* Must remain first member (embedded intrusive tree node) */
+    sol_widget_kind_t kind;
+    sol_font_t *font;
+
+    /* Common visual overrides (0 = inherit from theme) */
+    sol_color_t bg_color;
+    sol_color_t border_color;
+    sol_color_t text_color;
+    int32_t border_px;
+    int32_t radius; /* -1 = use theme->radius */
+    int32_t blur_radius;
+    bool has_shadow;
+
+    /* Text / Label / Button / Window title */
+    const char *text;
+    const char *placeholder;
+    int32_t font_size; /* 0 = use theme->font_size */
+    sol_text_align_t text_align;
+    sol_text_wrap_t text_wrap;
+    uint32_t text_flags;
+
+    /* Interactive states (updated each sol_ui_step) */
+    bool disabled;
+    bool hovered;
+    bool pressed;
+    bool focused;
+    bool clicked;   /* 1-frame edge on button/checkbox/toggle/window-close */
+    bool changed;   /* 1-frame edge when value/text/checked changes */
+    bool submitted; /* 1-frame edge on Enter inside TextInput */
+
+    /* Checkbox / Toggle */
+    bool checked;
+    uint8_t anim_t; /* 0..255 smooth transition */
+
+    /* Slider / ProgressBar */
+    int32_t min_val;
+    int32_t max_val;
+    int32_t value;
+
+    /* TextInput (caller-owned UTF-8 buffer, zero heap malloc) */
+    char *input_buf;
+    size_t input_cap;
+    size_t input_len;
+    size_t cursor_byte;
+    size_t sel_anchor;
+    size_t sel_active;
+
+    /* Scroll container */
+    int32_t scroll_y;
+    int32_t content_h;
+
+    /* Draggable floating Window */
+    bool closed;
+    bool dragging;
+    int32_t drag_off_x;
+    int32_t drag_off_y;
+
+    /* Button accent style */
+    bool primary;
+    /* Tooltip & DE-specific fields (Resize, Workspaces, Tray Icon) */
+    const char *tooltip;
+    bool resizable;
+    bool resizing;
+    uint8_t resize_mask; /* bit 0 = right edge, bit 1 = bottom edge */
+    int32_t ws_count;
+    int32_t active_ws;
+    uint32_t occupied_mask;
+    const sol_surface_t *icon;
+    sol_color_t badge_color;
+    /* Radio, Tabs & Modal */
+    int32_t group_id;
+    const char *const *tab_labels;
+    int32_t tab_count;
+    int32_t active_tab;
+    bool close_on_backdrop;
+    /* Custom Canvas Draw Callback */
+    sol_widget_draw_fn on_draw;
+    void *draw_user;
+};
+
+typedef size_t (*sol_clipboard_get_fn)(void *user_data, char *dst, size_t dst_cap);
+typedef void (*sol_clipboard_set_fn)(void *user_data, const char *utf8, size_t byte_len);
+
+typedef struct sol_ui_ctx {
+    sol_font_t *font;
+    sol_theme_t theme;
+    sol_widget_t *hot;
+    sol_widget_t *active;
+    sol_widget_t *focused;
+    int32_t prev_mouse_x;
+    int32_t prev_mouse_y;
+    uint64_t now_ms;
+    sol_widget_t *prev_hot;
+    uint64_t hover_since_ms;
+    int32_t snap_zone; /* 0=none, 1=left half, 2=right half, 3=maximize */
+    sol_rect_t snap_preview_rect;
+    sol_rect_t root_bounds;
+    uint64_t last_click_ms;
+    int32_t last_click_x;
+    int32_t last_click_y;
+    uint8_t click_streak;
+
+    sol_clipboard_get_fn clipboard_get;
+    sol_clipboard_set_fn clipboard_set;
+    void *clipboard_user;
+} sol_ui_ctx_t;
+
+/* Built-in Themes */
+SOL_API sol_theme_t sol_theme_dark(void);
+SOL_API sol_theme_t sol_theme_light(void);
+SOL_API sol_theme_t sol_theme_equinox(void);
+
+/* UI Lifecycle */
+SOL_API void sol_ui_init(sol_ui_ctx_t *ctx, sol_font_t *font, const sol_theme_t *theme);
+SOL_API void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
+                         const sol_input_t *input);
+SOL_API void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf);
+
+/* Declarative Tree Widget Initializers */
+SOL_API void sol_ui_box(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
+SOL_API void sol_ui_label(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                          const char *text);
+SOL_API void sol_ui_button(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           const char *label);
+SOL_API void sol_ui_checkbox(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                             const char *label, bool checked);
+SOL_API void sol_ui_toggle(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           const char *label, bool checked);
+SOL_API void sol_ui_slider(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           int32_t min_val, int32_t max_val, int32_t value);
+SOL_API void sol_ui_progress(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                             int32_t min_val, int32_t max_val, int32_t value);
+SOL_API void sol_ui_input(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, char *buf,
+                          size_t cap, const char *placeholder);
+SOL_API void sol_ui_scroll(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
+SOL_API void sol_ui_window(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           const char *title, sol_rect_t initial_rect);
+SOL_API void sol_ui_separator(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
+
+SOL_API void sol_ui_menu(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, int32_t x,
+                         int32_t y, int32_t width);
+SOL_API void sol_ui_dock(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                         sol_layout_dir_t dir);
+SOL_API void sol_ui_workspaces(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                               int32_t count, int32_t active_ws);
+SOL_API void sol_ui_tray_icon(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                              const sol_surface_t *icon, const char *tooltip);
+
+SOL_API void sol_ui_set_clipboard(sol_ui_ctx_t *ctx, sol_clipboard_get_fn get_fn,
+                                  sol_clipboard_set_fn set_fn, void *user_data);
+
+SOL_API void sol_ui_radio(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                          const char *label, int32_t group_id, bool checked);
+SOL_API void sol_ui_tabs(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                         const char *const *labels, int32_t count, int32_t active_tab);
+SOL_API void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                          const char *title, int32_t width, int32_t height);
+
+SOL_API void sol_ui_canvas(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                           sol_widget_draw_fn on_draw, void *user_data);
+
+/* ============================================================================
+ * Phase 8: SIMD Acceleration & Runtime CPU Features (sol_simd.c)
+ * ============================================================================ */
+
+enum sol_cpu_flags { SOL_CPU_SSE2 = 1u << 0, SOL_CPU_AVX2 = 1u << 1, SOL_CPU_NEON = 1u << 2 };
+
+SOL_API uint32_t sol_cpu_features(void);
+SOL_API const char *sol_simd_backend_name(void);
+SOL_API void sol_simd_set_enabled(bool enabled);
+SOL_API bool sol_simd_is_enabled(void);
 
 #endif /* SOLSTICESFG_H */
 /* === END solsticesfg.h === */
@@ -117,7 +1249,6 @@ SOL_API sol_color_t sol_get_pixel(const sol_surface_t *surf, int32_t x, int32_t 
 #ifndef SOL_INTERNAL_H
 #define SOL_INTERNAL_H
 
-#include "../include/solsticesfg.h"
 
 #ifndef SOL_PRIVATE
     #define SOL_PRIVATE static
@@ -126,13 +1257,887 @@ SOL_API sol_color_t sol_get_pixel(const sol_surface_t *surf, int32_t x, int32_t 
 #define SOL_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define SOL_MAX(a, b) ((a) > (b) ? (a) : (b))
 
+void sol__simd_fill_span(uint32_t *dst, int32_t count, uint32_t color);
+void sol__simd_blend_span(uint32_t *dst, int32_t count, uint32_t color);
+void sol__simd_blit_over(uint32_t *dst, const uint32_t *src, int32_t count);
+bool sol__simd_convert_row(uint32_t *dst, sol_pixel_format_t dst_fmt, const uint32_t *src_argb,
+                           int32_t width);
+
+static inline uint32_t sol__div255(uint32_t x) {
+    return (x + 128u + ((x + 128u) >> 8)) >> 8;
+}
+
+static inline sol_color_t sol__blend_argb_fast(sol_color_t dst, sol_color_t src) {
+    uint32_t sa = SOL_COLOR_A(src);
+    if (sa == 0u) {
+        return dst;
+    }
+    if (sa == 255u) {
+        return src;
+    }
+
+    uint32_t inv_a = 255u - sa;
+    uint32_t da = SOL_COLOR_A(dst);
+
+    uint32_t r = sol__div255((uint32_t)SOL_COLOR_R(src) * sa + (uint32_t)SOL_COLOR_R(dst) * inv_a);
+    uint32_t g = sol__div255((uint32_t)SOL_COLOR_G(src) * sa + (uint32_t)SOL_COLOR_G(dst) * inv_a);
+    uint32_t b = sol__div255((uint32_t)SOL_COLOR_B(src) * sa + (uint32_t)SOL_COLOR_B(dst) * inv_a);
+    uint32_t a = sa + sol__div255(da * inv_a);
+
+    return SOL_ARGB(a, r, g, b);
+}
+
+/* Overflow-safe integer math helpers */
+static inline bool sol__add_overflow_i32(int32_t a, int32_t b, int32_t *out) {
+    int64_t sum = (int64_t)a + (int64_t)b;
+    if (sum < (int64_t)INT32_MIN || sum > (int64_t)INT32_MAX) {
+        return true;
+    }
+    *out = (int32_t)sum;
+    return false;
+}
+
+static inline bool sol__mul_overflow_sz(size_t a, size_t b, size_t *out) {
+    if (a != 0u && b > ((size_t)-1) / a) {
+        return true;
+    }
+    *out = a * b;
+    return false;
+}
+
+/* Fixed-point 16.16 and 24.8 math helpers */
+typedef int32_t sol_fx16_t;
+typedef int32_t sol_fx24_8_t;
+
+#define SOL_FX16_ONE ((sol_fx16_t)(1 << 16))
+#define SOL_FX16_FROM_INT(x) ((sol_fx16_t)((int32_t)(x) * SOL_FX16_ONE))
+#define SOL_FX16_TO_INT(x) ((int32_t)((x) >> 16))
+
+static inline sol_fx16_t sol__fx16_mul(sol_fx16_t a, sol_fx16_t b) {
+    return (sol_fx16_t)(((int64_t)a * (int64_t)b) >> 16);
+}
+
+static inline sol_fx16_t sol__fx16_div(sol_fx16_t a, sol_fx16_t b) {
+    if (b == 0) {
+        return 0;
+    }
+    return (sol_fx16_t)((((int64_t)a) << 16) / (int64_t)b);
+}
+
+#define SOL_FX24_8_ONE ((sol_fx24_8_t)(1 << 8))
+#define SOL_FX24_8_FROM_INT(x) ((sol_fx24_8_t)((int32_t)(x) * SOL_FX24_8_ONE))
+#define SOL_FX24_8_TO_INT(x) ((int32_t)((x) >> 8))
+
+static inline sol_fx24_8_t sol__fx24_8_mul(sol_fx24_8_t a, sol_fx24_8_t b) {
+    return (sol_fx24_8_t)(((int64_t)a * (int64_t)b) >> 8);
+}
+
+/* Exact 64-bit integer square root: floor(sqrt(n)) */
+static inline uint32_t sol__isqrt64(uint64_t n) {
+    uint64_t res = 0;
+    uint64_t bit = (uint64_t)1 << 62;
+
+    while (bit > n) {
+        bit >>= 2;
+    }
+    while (bit != 0) {
+        if (n >= res + bit) {
+            n -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (uint32_t)res;
+}
+
+static inline void sol__plot_cov(sol_surface_t *surf, int32_t x, int32_t y, sol_color_t color,
+                                 uint8_t cov) {
+    uint32_t sa;
+    size_t idx;
+
+    if (cov == 0u) {
+        return;
+    }
+    if (x < surf->clip.x || y < surf->clip.y || x >= surf->clip.x + surf->clip.w ||
+        y >= surf->clip.y + surf->clip.h) {
+        return;
+    }
+
+    sa = sol__div255((uint32_t)SOL_COLOR_A(color) * (uint32_t)cov);
+    if (sa == 0u) {
+        return;
+    }
+
+    idx = (size_t)y * (size_t)surf->stride + (size_t)x;
+    surf->pixels[idx] = sol__blend_argb_fast(surf->pixels[idx], (color & 0x00FFFFFFu) | (sa << 24));
+}
+
+static inline void sol__hline_solid_clipped(sol_surface_t *surf, int32_t x0, int32_t x1, int32_t y,
+                                            sol_color_t color) {
+    uint32_t sa = SOL_COLOR_A(color);
+    uint32_t *dst;
+    int32_t count;
+
+    if (sa == 0u || x0 > x1) {
+        return;
+    }
+    if (y < surf->clip.y || y >= surf->clip.y + surf->clip.h) {
+        return;
+    }
+    if (x0 < surf->clip.x) {
+        x0 = surf->clip.x;
+    }
+    if (x1 >= surf->clip.x + surf->clip.w) {
+        x1 = surf->clip.x + surf->clip.w - 1;
+    }
+    if (x0 > x1) {
+        return;
+    }
+
+    dst = surf->pixels + (size_t)y * (size_t)surf->stride + (size_t)x0;
+    count = x1 - x0 + 1;
+    if (sa == 255u) {
+        sol__simd_fill_span(dst, count, color);
+    } else {
+        sol__simd_blend_span(dst, count, color);
+    }
+}
+
+/* Signed distance in 1/256 px units from point (px,py) to rounded box [bx0..bx1, by0..by1] */
+static inline int32_t sol__sdf_rounded_box_fp8(int32_t px, int32_t py, int32_t bx0, int32_t by0,
+                                               int32_t bx1, int32_t by1, int32_t r) {
+    /* Distance to inner rectangle [bx0+r .. bx1-r] x [by0+r .. by1-r] in 1/256 px (pixel center
+     * +0.5) */
+    int64_t cx2 = (int64_t)px * 2 + 1;
+    int64_t cy2 = (int64_t)py * 2 + 1;
+    int64_t ix0 = (int64_t)(bx0 + r) * 2;
+    int64_t ix1 = (int64_t)(bx1 - r) * 2;
+    int64_t iy0 = (int64_t)(by0 + r) * 2;
+    int64_t iy1 = (int64_t)(by1 - r) * 2;
+    int64_t qx = 0;
+    int64_t qy = 0;
+    int64_t r_fp8 = (int64_t)r * 256;
+
+    if (cx2 < ix0) {
+        qx = (ix0 - cx2) * 128; /* (ix0 - cx2) / 2 * 256 */
+    } else if (cx2 > ix1) {
+        qx = (cx2 - ix1) * 128;
+    }
+
+    if (cy2 < iy0) {
+        qy = (iy0 - cy2) * 128;
+    } else if (cy2 > iy1) {
+        qy = (cy2 - iy1) * 128;
+    }
+
+    if (qx > 0 && qy > 0) {
+        uint64_t d =
+            (uint64_t)sol__isqrt64((uint64_t)qx * (uint64_t)qx + (uint64_t)qy * (uint64_t)qy);
+        return (int32_t)((int64_t)d - r_fp8);
+    }
+
+    if (qx > 0 || qy > 0) {
+        return (int32_t)(SOL_MAX(qx, qy) - r_fp8);
+    }
+
+    /* Strictly inside inner core: negative distance to nearest edge */
+    {
+        int64_t dx_in = SOL_MIN(cx2 - (int64_t)bx0 * 2, (int64_t)bx1 * 2 - cx2) * 128;
+        int64_t dy_in = SOL_MIN(cy2 - (int64_t)by0 * 2, (int64_t)by1 * 2 - cy2) * 128;
+        return (int32_t)(-SOL_MIN(dx_in, dy_in));
+    }
+}
+
+int32_t sol__sin_deg_fp16(int32_t deg);
+int32_t sol__cos_deg_fp16(int32_t deg);
+
+#define SOL_IMG_MAX_DIM 16384
+
+uint32_t *sol__img_alloc_pixels(sol_image_t *img, int32_t w, int32_t h, sol_arena_t *arena);
+void *sol__tmp_alloc(size_t size, sol_arena_t *arena);
+void sol__tmp_free(void *ptr, const sol_arena_t *arena);
+
+void sol__ttf_destroy(sol_font_t *font);
+sol_status_t sol__ttf_set_size(sol_font_t *font, int32_t px_height);
+int32_t sol__ttf_get_kerning(const sol_font_t *font, uint32_t cp_left, uint32_t cp_right,
+                             int32_t px_height);
+bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_height,
+                           sol_glyph_bitmap_t *out_glyph);
+
 #endif /* SOL_INTERNAL_H */
 /* === END sol_internal.h === */
+
+/* === BEGIN sol_simd.c === */
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_SIMD)
+    #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+        #define SOL__ARCH_X86 1
+        #if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 2))
+            #define SOL__HAS_SSE2 1
+            #include <emmintrin.h>
+        #endif
+        #if defined(__x86_64__) || defined(_M_X64)
+            #if defined(__clang__) || defined(_MSC_VER) || !defined(__MINGW32__) ||                \
+                defined(__AVX2__)
+                #define SOL__HAS_AVX2 1
+                #include <immintrin.h>
+            #endif
+        #endif
+        #if defined(_MSC_VER)
+            #include <intrin.h>
+        #elif defined(__GNUC__) || defined(__clang__)
+            #include <cpuid.h>
+        #endif
+    #elif defined(__aarch64__) || defined(_M_ARM64)
+        #define SOL__HAS_NEON 1
+        #include <arm_neon.h>
+    #endif
+#endif
+
+#if defined(SOL__HAS_AVX2) && (defined(__GNUC__) || defined(__clang__)) && !defined(__AVX2__)
+    #define SOL__TARGET_AVX2 __attribute__((target("avx2")))
+#else
+    #define SOL__TARGET_AVX2
+#endif
+
+static bool g_sol_simd_enabled = true;
+static uint32_t g_sol_cpu_cached = 0u;
+static bool g_sol_cpu_probed = false;
+
+SOL_PRIVATE uint32_t sol__probe_cpu_features(void) {
+    uint32_t flags = 0u;
+
+#if defined(SOL__ARCH_X86)
+    unsigned int eax = 0u;
+    unsigned int ebx = 0u;
+    unsigned int ecx = 0u;
+    unsigned int edx = 0u;
+    unsigned int max_leaf = 0u;
+
+    #if defined(_MSC_VER)
+    {
+        int info[4];
+        __cpuid(info, 0);
+        max_leaf = (unsigned int)info[0];
+        if (max_leaf >= 1u) {
+            __cpuid(info, 1);
+            eax = (unsigned int)info[0];
+            ebx = (unsigned int)info[1];
+            ecx = (unsigned int)info[2];
+            edx = (unsigned int)info[3];
+        }
+    }
+    #elif defined(__GNUC__) || defined(__clang__)
+    max_leaf = __get_cpuid_max(0u, NULL);
+    if (max_leaf >= 1u) {
+        __cpuid(1u, eax, ebx, ecx, edx);
+    }
+    #endif
+    (void)eax;
+    (void)ebx;
+    (void)eax;
+    (void)ebx;
+    (void)ecx;
+
+    if ((edx & (1u << 26)) != 0u) {
+        flags |= SOL_CPU_SSE2;
+    }
+
+    #if defined(SOL__HAS_AVX2)
+    /* Verify OSXSAVE (bit 27) and AVX (bit 28), then XCR0 XMM+YMM state (0x6), then Leaf 7 AVX2 */
+    if ((ecx & (1u << 27)) != 0u && (ecx & (1u << 28)) != 0u && max_leaf >= 7u) {
+        uint32_t xcr0 = 0u;
+        #if defined(_MSC_VER)
+        xcr0 = (uint32_t)_xgetbv(0);
+        #else
+        {
+            unsigned int xa = 0u;
+            unsigned int xd = 0u;
+            __asm__ volatile("xgetbv" : "=a"(xa), "=d"(xd) : "c"(0u));
+            (void)xd;
+            xcr0 = (uint32_t)xa;
+        }
+        #endif
+        if ((xcr0 & 0x6u) == 0x6u) {
+            uint32_t l7_ebx = 0u;
+        #if defined(_MSC_VER)
+            int info7[4];
+            __cpuidex(info7, 7, 0);
+            l7_ebx = (uint32_t)info7[1];
+        #else
+            unsigned int l7_eax = 0u;
+            unsigned int l7_ecx = 0u;
+            unsigned int l7_edx = 0u;
+            __cpuid_count(7u, 0u, l7_eax, l7_ebx, l7_ecx, l7_edx);
+            (void)l7_eax;
+            (void)l7_ecx;
+            (void)l7_edx;
+        #endif
+            if ((l7_ebx & (1u << 5)) != 0u) {
+                flags |= SOL_CPU_AVX2;
+            }
+        }
+    }
+    #endif
+#elif defined(SOL__HAS_NEON)
+    flags |= SOL_CPU_NEON;
+#endif
+
+    return flags;
+}
+
+uint32_t sol_cpu_features(void) {
+    if (!g_sol_cpu_probed) {
+        g_sol_cpu_cached = sol__probe_cpu_features();
+        g_sol_cpu_probed = true;
+    }
+    return g_sol_cpu_cached;
+}
+
+const char *sol_simd_backend_name(void) {
+    uint32_t f;
+    if (!g_sol_simd_enabled) {
+        return "Scalar (C99)";
+    }
+    f = sol_cpu_features();
+#if defined(SOL__HAS_AVX2)
+    if ((f & SOL_CPU_AVX2) != 0u) {
+        return "AVX2 (256-bit)";
+    }
+#endif
+#if defined(SOL__HAS_SSE2)
+    if ((f & SOL_CPU_SSE2) != 0u) {
+        return "SSE2 (128-bit)";
+    }
+#endif
+#if defined(SOL__HAS_NEON)
+    if ((f & SOL_CPU_NEON) != 0u) {
+        return "ARM64 NEON (128-bit)";
+    }
+#endif
+    (void)f;
+    return "Scalar (C99)";
+}
+
+void sol_simd_set_enabled(bool enabled) {
+    g_sol_simd_enabled = enabled;
+}
+
+bool sol_simd_is_enabled(void) {
+    return g_sol_simd_enabled;
+}
+
+/* ============================================================================
+ * Scalar Reference Kernels
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__scalar_fill_span(uint32_t *dst, int32_t count, uint32_t color) {
+    int32_t i;
+    for (i = 0; i < count; ++i) {
+        dst[i] = color;
+    }
+}
+
+SOL_PRIVATE void sol__scalar_blend_span(uint32_t *dst, int32_t count, uint32_t color) {
+    uint32_t sa = SOL_COLOR_A(color);
+    uint32_t inv_a = 255u - sa;
+    uint32_t s_rb = (((uint32_t)SOL_COLOR_R(color) * sa + 128u) << 16) |
+                    ((uint32_t)SOL_COLOR_B(color) * sa + 128u);
+    uint32_t s_ag = (128u << 16) | ((uint32_t)SOL_COLOR_G(color) * sa + 128u);
+    int32_t i;
+
+    for (i = 0; i < count; ++i) {
+        uint32_t d = dst[i];
+        uint32_t rb_sum = (d & 0x00FF00FFu) * inv_a + s_rb;
+        uint32_t ag_sum = ((d >> 8) & 0x00FF00FFu) * inv_a + s_ag;
+        uint32_t rb = ((rb_sum + ((rb_sum >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+        uint32_t ag = (ag_sum + ((ag_sum >> 8) & 0x00FF00FFu)) & 0xFF00FF00u;
+        dst[i] = (ag + (sa << 24)) | rb;
+    }
+}
+
+SOL_PRIVATE void sol__scalar_blit_over(uint32_t *dst, const uint32_t *src, int32_t count) {
+    int32_t i;
+    for (i = 0; i < count; ++i) {
+        dst[i] = sol__blend_argb_fast(dst[i], src[i]);
+    }
+}
+
+/* ============================================================================
+ * x86_64 SSE2 Kernels
+ * ============================================================================ */
+#if defined(SOL__HAS_SSE2)
+
+SOL_PRIVATE void sol__sse2_fill_span(uint32_t *dst, int32_t count, uint32_t color) {
+    int32_t i = 0;
+    __m128i v = _mm_set1_epi32((int)color);
+    for (; i + 4 <= count; i += 4) {
+        _mm_storeu_si128((__m128i *)(dst + i), v);
+    }
+    for (; i < count; ++i) {
+        dst[i] = color;
+    }
+}
+
+SOL_PRIVATE __m128i sol__sse2_div255_u16(__m128i x) {
+    __m128i c128 = _mm_set1_epi16(128);
+    __m128i t = _mm_add_epi16(x, c128);
+    t = _mm_add_epi16(t, _mm_srli_epi16(t, 8));
+    return _mm_srli_epi16(t, 8);
+}
+
+SOL_PRIVATE void sol__sse2_blend_span(uint32_t *dst, int32_t count, uint32_t color) {
+    uint32_t sa = SOL_COLOR_A(color);
+    uint32_t inv_a = 255u - sa;
+    uint32_t sr = SOL_COLOR_R(color);
+    uint32_t sg = SOL_COLOR_G(color);
+    uint32_t sb = SOL_COLOR_B(color);
+    __m128i zero = _mm_setzero_si128();
+    __m128i v_inv = _mm_set1_epi16((short)inv_a);
+    /* Channel order in memory (LE): B, G, R, A -> keep A lane = 0 before div255, add sa after */
+    __m128i v_s_mul = _mm_set_epi16(0, (short)(sr * sa), (short)(sg * sa), (short)(sb * sa), 0,
+                                    (short)(sr * sa), (short)(sg * sa), (short)(sb * sa));
+    __m128i v_sa_add = _mm_set_epi16((short)sa, 0, 0, 0, (short)sa, 0, 0, 0);
+    int32_t i = 0;
+
+    for (; i + 4 <= count; i += 4) {
+        __m128i d8 = _mm_loadu_si128((const __m128i *)(dst + i));
+        __m128i d_lo = _mm_unpacklo_epi8(d8, zero);
+        __m128i d_hi = _mm_unpackhi_epi8(d8, zero);
+
+        __m128i out_lo = _mm_add_epi16(
+            sol__sse2_div255_u16(_mm_add_epi16(_mm_mullo_epi16(d_lo, v_inv), v_s_mul)), v_sa_add);
+        __m128i out_hi = _mm_add_epi16(
+            sol__sse2_div255_u16(_mm_add_epi16(_mm_mullo_epi16(d_hi, v_inv), v_s_mul)), v_sa_add);
+
+        _mm_storeu_si128((__m128i *)(dst + i), _mm_packus_epi16(out_lo, out_hi));
+    }
+    if (i < count) {
+        sol__scalar_blend_span(dst + i, count - i, color);
+    }
+}
+
+SOL_PRIVATE void sol__sse2_blit_over(uint32_t *dst, const uint32_t *src, int32_t count) {
+    __m128i zero = _mm_setzero_si128();
+    __m128i v_255 = _mm_set1_epi16(255);
+    __m128i mask_a = _mm_set1_epi32((int)0xFF000000u);
+    __m128i mask_a_lo = _mm_set_epi16(-1, 0, 0, 0, -1, 0, 0, 0);
+    int32_t i = 0;
+
+    for (; i + 4 <= count; i += 4) {
+        __m128i s8 = _mm_loadu_si128((const __m128i *)(src + i));
+        __m128i sa_bytes = _mm_and_si128(s8, mask_a);
+        if (_mm_movemask_epi8(_mm_cmpeq_epi32(sa_bytes, zero)) == 0xFFFF) {
+            continue;
+        }
+        if (_mm_movemask_epi8(_mm_cmpeq_epi32(sa_bytes, mask_a)) == 0xFFFF) {
+            _mm_storeu_si128((__m128i *)(dst + i), s8);
+            continue;
+        }
+
+        {
+            __m128i d8 = _mm_loadu_si128((const __m128i *)(dst + i));
+            __m128i s_lo = _mm_unpacklo_epi8(s8, zero);
+            __m128i s_hi = _mm_unpackhi_epi8(s8, zero);
+            __m128i d_lo = _mm_unpacklo_epi8(d8, zero);
+            __m128i d_hi = _mm_unpackhi_epi8(d8, zero);
+
+            __m128i sa_lo = _mm_shufflelo_epi16(_mm_shufflehi_epi16(s_lo, _MM_SHUFFLE(3, 3, 3, 3)),
+                                                _MM_SHUFFLE(3, 3, 3, 3));
+            __m128i sa_hi = _mm_shufflelo_epi16(_mm_shufflehi_epi16(s_hi, _MM_SHUFFLE(3, 3, 3, 3)),
+                                                _MM_SHUFFLE(3, 3, 3, 3));
+
+            __m128i inv_lo = _mm_sub_epi16(v_255, sa_lo);
+            __m128i inv_hi = _mm_sub_epi16(v_255, sa_hi);
+
+            __m128i s_rgb_lo = _mm_andnot_si128(mask_a_lo, s_lo);
+            __m128i s_rgb_hi = _mm_andnot_si128(mask_a_lo, s_hi);
+
+            __m128i out_lo =
+                _mm_add_epi16(sol__sse2_div255_u16(_mm_add_epi16(_mm_mullo_epi16(s_rgb_lo, sa_lo),
+                                                                 _mm_mullo_epi16(d_lo, inv_lo))),
+                              _mm_and_si128(sa_lo, mask_a_lo));
+            __m128i out_hi =
+                _mm_add_epi16(sol__sse2_div255_u16(_mm_add_epi16(_mm_mullo_epi16(s_rgb_hi, sa_hi),
+                                                                 _mm_mullo_epi16(d_hi, inv_hi))),
+                              _mm_and_si128(sa_hi, mask_a_lo));
+
+            _mm_storeu_si128((__m128i *)(dst + i), _mm_packus_epi16(out_lo, out_hi));
+        }
+    }
+    if (i < count) {
+        sol__scalar_blit_over(dst + i, src + i, count - i);
+    }
+}
+
+#endif /* SOL__HAS_SSE2 */
+
+/* ============================================================================
+ * x86_64 AVX2 Kernels (256-bit: 8 pixels per instruction)
+ * ============================================================================ */
+#if defined(SOL__HAS_AVX2)
+
+SOL_PRIVATE SOL__TARGET_AVX2 void sol__avx2_fill_span(uint32_t *dst, int32_t count,
+                                                      uint32_t color) {
+    int32_t i = 0;
+    __m256i v = _mm256_set1_epi32((int)color);
+    for (; i + 8 <= count; i += 8) {
+        _mm256_storeu_si256((__m256i *)(dst + i), v);
+    }
+    if (i < count) {
+        sol__sse2_fill_span(dst + i, count - i, color);
+    }
+}
+
+SOL_PRIVATE SOL__TARGET_AVX2 __m256i sol__avx2_div255_u16(__m256i x) {
+    __m256i c128 = _mm256_set1_epi16(128);
+    __m256i t = _mm256_add_epi16(x, c128);
+    t = _mm256_add_epi16(t, _mm256_srli_epi16(t, 8));
+    return _mm256_srli_epi16(t, 8);
+}
+
+SOL_PRIVATE SOL__TARGET_AVX2 void sol__avx2_blend_span(uint32_t *dst, int32_t count,
+                                                       uint32_t color) {
+    uint32_t sa = SOL_COLOR_A(color);
+    uint32_t inv_a = 255u - sa;
+    uint32_t sr = SOL_COLOR_R(color);
+    uint32_t sg = SOL_COLOR_G(color);
+    uint32_t sb = SOL_COLOR_B(color);
+    __m256i zero = _mm256_setzero_si256();
+    __m256i v_inv = _mm256_set1_epi16((short)inv_a);
+    __m256i v_s_mul = _mm256_set_epi16(0, (short)(sr * sa), (short)(sg * sa), (short)(sb * sa), 0,
+                                       (short)(sr * sa), (short)(sg * sa), (short)(sb * sa), 0,
+                                       (short)(sr * sa), (short)(sg * sa), (short)(sb * sa), 0,
+                                       (short)(sr * sa), (short)(sg * sa), (short)(sb * sa));
+    __m256i v_sa_add = _mm256_set_epi16((short)sa, 0, 0, 0, (short)sa, 0, 0, 0, (short)sa, 0, 0, 0,
+                                        (short)sa, 0, 0, 0);
+    int32_t i = 0;
+
+    for (; i + 8 <= count; i += 8) {
+        __m256i d8 = _mm256_loadu_si256((const __m256i *)(dst + i));
+        __m256i d_lo = _mm256_unpacklo_epi8(d8, zero);
+        __m256i d_hi = _mm256_unpackhi_epi8(d8, zero);
+
+        __m256i out_lo = _mm256_add_epi16(
+            sol__avx2_div255_u16(_mm256_add_epi16(_mm256_mullo_epi16(d_lo, v_inv), v_s_mul)),
+            v_sa_add);
+        __m256i out_hi = _mm256_add_epi16(
+            sol__avx2_div255_u16(_mm256_add_epi16(_mm256_mullo_epi16(d_hi, v_inv), v_s_mul)),
+            v_sa_add);
+
+        _mm256_storeu_si256((__m256i *)(dst + i), _mm256_packus_epi16(out_lo, out_hi));
+    }
+    if (i < count) {
+        sol__sse2_blend_span(dst + i, count - i, color);
+    }
+}
+
+SOL_PRIVATE SOL__TARGET_AVX2 void sol__avx2_blit_over(uint32_t *dst, const uint32_t *src,
+                                                      int32_t count) {
+    __m256i zero = _mm256_setzero_si256();
+    __m256i v_255 = _mm256_set1_epi16(255);
+    __m256i mask_a = _mm256_set1_epi32((int)0xFF000000u);
+    __m256i mask_a_lo = _mm256_set_epi16(-1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0);
+    int32_t i = 0;
+
+    for (; i + 8 <= count; i += 8) {
+        __m256i s8 = _mm256_loadu_si256((const __m256i *)(src + i));
+        __m256i sa_bytes = _mm256_and_si256(s8, mask_a);
+        if ((uint32_t)_mm256_movemask_epi8(_mm256_cmpeq_epi32(sa_bytes, zero)) == 0xFFFFFFFFu) {
+            continue;
+        }
+        if ((uint32_t)_mm256_movemask_epi8(_mm256_cmpeq_epi32(sa_bytes, mask_a)) == 0xFFFFFFFFu) {
+            _mm256_storeu_si256((__m256i *)(dst + i), s8);
+            continue;
+        }
+
+        {
+            __m256i d8 = _mm256_loadu_si256((const __m256i *)(dst + i));
+            __m256i s_lo = _mm256_unpacklo_epi8(s8, zero);
+            __m256i s_hi = _mm256_unpackhi_epi8(s8, zero);
+            __m256i d_lo = _mm256_unpacklo_epi8(d8, zero);
+            __m256i d_hi = _mm256_unpackhi_epi8(d8, zero);
+
+            __m256i sa_lo = _mm256_shufflelo_epi16(
+                _mm256_shufflehi_epi16(s_lo, _MM_SHUFFLE(3, 3, 3, 3)), _MM_SHUFFLE(3, 3, 3, 3));
+            __m256i sa_hi = _mm256_shufflelo_epi16(
+                _mm256_shufflehi_epi16(s_hi, _MM_SHUFFLE(3, 3, 3, 3)), _MM_SHUFFLE(3, 3, 3, 3));
+
+            __m256i inv_lo = _mm256_sub_epi16(v_255, sa_lo);
+            __m256i inv_hi = _mm256_sub_epi16(v_255, sa_hi);
+
+            __m256i s_rgb_lo = _mm256_andnot_si256(mask_a_lo, s_lo);
+            __m256i s_rgb_hi = _mm256_andnot_si256(mask_a_lo, s_hi);
+
+            __m256i out_lo = _mm256_add_epi16(
+                sol__avx2_div255_u16(_mm256_add_epi16(_mm256_mullo_epi16(s_rgb_lo, sa_lo),
+                                                      _mm256_mullo_epi16(d_lo, inv_lo))),
+                _mm256_and_si256(sa_lo, mask_a_lo));
+            __m256i out_hi = _mm256_add_epi16(
+                sol__avx2_div255_u16(_mm256_add_epi16(_mm256_mullo_epi16(s_rgb_hi, sa_hi),
+                                                      _mm256_mullo_epi16(d_hi, inv_hi))),
+                _mm256_and_si256(sa_hi, mask_a_lo));
+
+            _mm256_storeu_si256((__m256i *)(dst + i), _mm256_packus_epi16(out_lo, out_hi));
+        }
+    }
+    if (i < count) {
+        sol__sse2_blit_over(dst + i, src + i, count - i);
+    }
+}
+
+SOL_PRIVATE SOL__TARGET_AVX2 void sol__avx2_convert_row_32(uint32_t *dst, sol_pixel_format_t fmt,
+                                                           const uint32_t *src, int32_t width) {
+    int32_t i = 0;
+    if (fmt == SOL_FMT_XRGB8888) {
+        __m256i alpha = _mm256_set1_epi32((int)0xFF000000u);
+        for (; i + 8 <= width; i += 8) {
+            __m256i v = _mm256_loadu_si256((const __m256i *)(src + i));
+            _mm256_storeu_si256((__m256i *)(dst + i), _mm256_or_si256(v, alpha));
+        }
+    } else if (fmt == SOL_FMT_RGBA8888) {
+        /* 0xAARRGGBB (LE: B,G,R,A) -> 0xRRGGBBAA (LE: A,B,G,R) */
+        __m256i shuf = _mm256_set_epi8(14, 13, 12, 15, 10, 9, 8, 11, 6, 5, 4, 7, 2, 1, 0, 3, 14, 13,
+                                       12, 15, 10, 9, 8, 11, 6, 5, 4, 7, 2, 1, 0, 3);
+        for (; i + 8 <= width; i += 8) {
+            __m256i v = _mm256_loadu_si256((const __m256i *)(src + i));
+            _mm256_storeu_si256((__m256i *)(dst + i), _mm256_shuffle_epi8(v, shuf));
+        }
+    } else if (fmt == SOL_FMT_BGRA8888) {
+        /* 0xAARRGGBB (LE: B,G,R,A) -> 0xBBGGRRAA (LE: A,R,G,B) */
+        __m256i shuf = _mm256_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3, 12, 13,
+                                       14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3);
+        for (; i + 8 <= width; i += 8) {
+            __m256i v = _mm256_loadu_si256((const __m256i *)(src + i));
+            _mm256_storeu_si256((__m256i *)(dst + i), _mm256_shuffle_epi8(v, shuf));
+        }
+    }
+    for (; i < width; ++i) {
+        uint32_t c = src[i];
+        if (fmt == SOL_FMT_XRGB8888) {
+            dst[i] = 0xFF000000u | (c & 0x00FFFFFFu);
+        } else if (fmt == SOL_FMT_RGBA8888) {
+            dst[i] = ((c & 0x00FFFFFFu) << 8) | ((c >> 24) & 0xFFu);
+        } else {
+            dst[i] = ((uint32_t)SOL_COLOR_B(c) << 24) | ((uint32_t)SOL_COLOR_G(c) << 16) |
+                     ((uint32_t)SOL_COLOR_R(c) << 8) | (uint32_t)SOL_COLOR_A(c);
+        }
+    }
+}
+
+#endif /* SOL__HAS_AVX2 */
+
+/* ============================================================================
+ * ARM64 NEON Kernels (128-bit)
+ * ============================================================================ */
+#if defined(SOL__HAS_NEON)
+
+SOL_PRIVATE void sol__neon_fill_span(uint32_t *dst, int32_t count, uint32_t color) {
+    int32_t i = 0;
+    uint32x4_t v = vdupq_n_u32(color);
+    for (; i + 4 <= count; i += 4) {
+        vst1q_u32(dst + i, v);
+    }
+    for (; i < count; ++i) {
+        dst[i] = color;
+    }
+}
+
+SOL_PRIVATE uint16x8_t sol__neon_div255_u16(uint16x8_t x) {
+    uint16x8_t t = vaddq_u16(x, vdupq_n_u16(128u));
+    t = vaddq_u16(t, vshrq_n_u16(t, 8));
+    return vshrq_n_u16(t, 8);
+}
+
+SOL_PRIVATE void sol__neon_blend_span(uint32_t *dst, int32_t count, uint32_t color) {
+    uint32_t sa = SOL_COLOR_A(color);
+    uint16x8_t v_inv = vdupq_n_u16((uint16_t)(255u - sa));
+    uint16_t sr_sa = (uint16_t)((uint32_t)SOL_COLOR_R(color) * sa);
+    uint16_t sg_sa = (uint16_t)((uint32_t)SOL_COLOR_G(color) * sa);
+    uint16_t sb_sa = (uint16_t)((uint32_t)SOL_COLOR_B(color) * sa);
+    uint16_t s_arr[8] = {sb_sa, sg_sa, sr_sa, 0u, sb_sa, sg_sa, sr_sa, 0u};
+    uint16_t a_arr[8] = {0u, 0u, 0u, (uint16_t)sa, 0u, 0u, 0u, (uint16_t)sa};
+    uint16x8_t v_s_mul = vld1q_u16(s_arr);
+    uint16x8_t v_sa_add = vld1q_u16(a_arr);
+    int32_t i = 0;
+
+    for (; i + 4 <= count; i += 4) {
+        uint8x16_t d8 = vld1q_u8((const uint8_t *)(dst + i));
+        uint16x8_t d_lo = vmovl_u8(vget_low_u8(d8));
+        uint16x8_t d_hi = vmovl_u8(vget_high_u8(d8));
+
+        uint16x8_t out_lo =
+            vaddq_u16(sol__neon_div255_u16(vaddq_u16(vmulq_u16(d_lo, v_inv), v_s_mul)), v_sa_add);
+        uint16x8_t out_hi =
+            vaddq_u16(sol__neon_div255_u16(vaddq_u16(vmulq_u16(d_hi, v_inv), v_s_mul)), v_sa_add);
+
+        vst1q_u8((uint8_t *)(dst + i), vcombine_u8(vmovn_u16(out_lo), vmovn_u16(out_hi)));
+    }
+    if (i < count) {
+        sol__scalar_blend_span(dst + i, count - i, color);
+    }
+}
+
+SOL_PRIVATE void sol__neon_blit_over(uint32_t *dst, const uint32_t *src, int32_t count) {
+    static const uint8_t k_a_idx[16] = {3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15};
+    static const uint16_t k_a_mask[8] = {0u, 0u, 0u, 0xFFFFu, 0u, 0u, 0u, 0xFFFFu};
+    uint8x16_t a_shuf = vld1q_u8(k_a_idx);
+    uint16x8_t a_mask = vld1q_u16(k_a_mask);
+    uint16x8_t v_255 = vdupq_n_u16(255u);
+    int32_t i = 0;
+
+    for (; i + 4 <= count; i += 4) {
+        uint8x16_t s8 = vld1q_u8((const uint8_t *)(src + i));
+        uint8x16_t d8 = vld1q_u8((const uint8_t *)(dst + i));
+        uint8x16_t sa8 = vqtbl1q_u8(s8, a_shuf);
+
+        uint16x8_t s_lo = vmovl_u8(vget_low_u8(s8));
+        uint16x8_t s_hi = vmovl_u8(vget_high_u8(s8));
+        uint16x8_t d_lo = vmovl_u8(vget_low_u8(d8));
+        uint16x8_t d_hi = vmovl_u8(vget_high_u8(d8));
+        uint16x8_t sa_lo = vmovl_u8(vget_low_u8(sa8));
+        uint16x8_t sa_hi = vmovl_u8(vget_high_u8(sa8));
+
+        uint16x8_t inv_lo = vsubq_u16(v_255, sa_lo);
+        uint16x8_t inv_hi = vsubq_u16(v_255, sa_hi);
+
+        uint16x8_t s_rgb_lo = vbicq_u16(s_lo, a_mask);
+        uint16x8_t s_rgb_hi = vbicq_u16(s_hi, a_mask);
+
+        uint16x8_t out_lo = vaddq_u16(
+            sol__neon_div255_u16(vaddq_u16(vmulq_u16(s_rgb_lo, sa_lo), vmulq_u16(d_lo, inv_lo))),
+            vandq_u16(sa_lo, a_mask));
+        uint16x8_t out_hi = vaddq_u16(
+            sol__neon_div255_u16(vaddq_u16(vmulq_u16(s_rgb_hi, sa_hi), vmulq_u16(d_hi, inv_hi))),
+            vandq_u16(sa_hi, a_mask));
+
+        vst1q_u8((uint8_t *)(dst + i), vcombine_u8(vmovn_u16(out_lo), vmovn_u16(out_hi)));
+    }
+    if (i < count) {
+        sol__scalar_blit_over(dst + i, src + i, count - i);
+    }
+}
+
+#endif /* SOL__HAS_NEON */
+
+/* ============================================================================
+ * Public Internal Dispatch Entry Points
+ * ============================================================================ */
+
+void sol__simd_fill_span(uint32_t *dst, int32_t count, uint32_t color) {
+    if (count <= 0) {
+        return;
+    }
+    if (g_sol_simd_enabled && count >= 4) {
+        uint32_t f = sol_cpu_features();
+#if defined(SOL__HAS_AVX2)
+        if ((f & SOL_CPU_AVX2) != 0u && count >= 8) {
+            sol__avx2_fill_span(dst, count, color);
+            return;
+        }
+#endif
+#if defined(SOL__HAS_SSE2)
+        if ((f & SOL_CPU_SSE2) != 0u) {
+            sol__sse2_fill_span(dst, count, color);
+            return;
+        }
+#endif
+#if defined(SOL__HAS_NEON)
+        if ((f & SOL_CPU_NEON) != 0u) {
+            sol__neon_fill_span(dst, count, color);
+            return;
+        }
+#endif
+        (void)f;
+    }
+    sol__scalar_fill_span(dst, count, color);
+}
+
+void sol__simd_blend_span(uint32_t *dst, int32_t count, uint32_t color) {
+    if (count <= 0) {
+        return;
+    }
+    if (g_sol_simd_enabled && count >= 4) {
+        uint32_t f = sol_cpu_features();
+#if defined(SOL__HAS_AVX2)
+        if ((f & SOL_CPU_AVX2) != 0u && count >= 8) {
+            sol__avx2_blend_span(dst, count, color);
+            return;
+        }
+#endif
+#if defined(SOL__HAS_SSE2)
+        if ((f & SOL_CPU_SSE2) != 0u) {
+            sol__sse2_blend_span(dst, count, color);
+            return;
+        }
+#endif
+#if defined(SOL__HAS_NEON)
+        if ((f & SOL_CPU_NEON) != 0u) {
+            sol__neon_blend_span(dst, count, color);
+            return;
+        }
+#endif
+        (void)f;
+    }
+    sol__scalar_blend_span(dst, count, color);
+}
+
+void sol__simd_blit_over(uint32_t *dst, const uint32_t *src, int32_t count) {
+    if (count <= 0) {
+        return;
+    }
+    if (g_sol_simd_enabled && count >= 4) {
+        uint32_t f = sol_cpu_features();
+#if defined(SOL__HAS_AVX2)
+        if ((f & SOL_CPU_AVX2) != 0u && count >= 8) {
+            sol__avx2_blit_over(dst, src, count);
+            return;
+        }
+#endif
+#if defined(SOL__HAS_SSE2)
+        if ((f & SOL_CPU_SSE2) != 0u) {
+            sol__sse2_blit_over(dst, src, count);
+            return;
+        }
+#endif
+#if defined(SOL__HAS_NEON)
+        if ((f & SOL_CPU_NEON) != 0u) {
+            sol__neon_blit_over(dst, src, count);
+            return;
+        }
+#endif
+        (void)f;
+    }
+    sol__scalar_blit_over(dst, src, count);
+}
+
+bool sol__simd_convert_row(uint32_t *dst, sol_pixel_format_t dst_fmt, const uint32_t *src_argb,
+                           int32_t width) {
+    if (!g_sol_simd_enabled || width < 8) {
+        return false;
+    }
+    if (dst_fmt != SOL_FMT_XRGB8888 && dst_fmt != SOL_FMT_RGBA8888 && dst_fmt != SOL_FMT_BGRA8888) {
+        return false;
+    }
+#if defined(SOL__HAS_AVX2)
+    if ((sol_cpu_features() & SOL_CPU_AVX2) != 0u) {
+        sol__avx2_convert_row_32(dst, dst_fmt, src_argb, width);
+        return true;
+    }
+#else
+    (void)dst;
+    (void)src_argb;
+#endif
+    return false;
+}
+/* === END sol_simd.c === */
 
 /* === BEGIN sol_core.c === */
 
 const char *sol_version_string(void) {
-    return "0.1.0";
+    return "1.0.0";
 }
 
 sol_rect_t sol_rect_intersect(sol_rect_t a, sol_rect_t b) {
@@ -210,7 +2215,6 @@ void sol_surface_reset_clip(sol_surface_t *surf) {
 
 void sol_clear(sol_surface_t *surf, sol_color_t color) {
     int32_t row;
-    int32_t col;
 
     if (surf == NULL || surf->pixels == NULL) {
         return;
@@ -224,9 +2228,7 @@ void sol_clear(sol_surface_t *surf, sol_color_t color) {
             (size_t)(surf->clip.y + row) * (size_t)surf->stride + (size_t)surf->clip.x;
         uint32_t *dst = surf->pixels + row_offset;
 
-        for (col = 0; col < surf->clip.w; ++col) {
-            dst[col] = color;
-        }
+        sol__simd_fill_span(dst, surf->clip.w, color);
     }
 }
 
@@ -252,7 +2254,14016 @@ sol_color_t sol_get_pixel(const sol_surface_t *surf, int32_t x, int32_t y) {
 
     return surf->pixels[(size_t)y * (size_t)surf->stride + (size_t)x];
 }
+
+sol_rect_t sol_rect_union(sol_rect_t a, sol_rect_t b) {
+    sol_rect_t res = {0, 0, 0, 0};
+    bool a_empty = (a.w <= 0 || a.h <= 0);
+    bool b_empty = (b.w <= 0 || b.h <= 0);
+
+    if (a_empty && b_empty) {
+        return res;
+    }
+    if (a_empty) {
+        return b;
+    }
+    if (b_empty) {
+        return a;
+    }
+
+    int64_t x1 = SOL_MIN((int64_t)a.x, (int64_t)b.x);
+    int64_t y1 = SOL_MIN((int64_t)a.y, (int64_t)b.y);
+    int64_t x2 = SOL_MAX((int64_t)a.x + (int64_t)a.w, (int64_t)b.x + (int64_t)b.w);
+    int64_t y2 = SOL_MAX((int64_t)a.y + (int64_t)a.h, (int64_t)b.y + (int64_t)b.h);
+
+    res.x = (int32_t)x1;
+    res.y = (int32_t)y1;
+    res.w = (int32_t)SOL_MIN(x2 - x1, (int64_t)INT32_MAX);
+    res.h = (int32_t)SOL_MIN(y2 - y1, (int64_t)INT32_MAX);
+    return res;
+}
+
+sol_rect_t sol_rect_inset(sol_rect_t rect, int32_t dx, int32_t dy) {
+    sol_rect_t res = {0, 0, 0, 0};
+    int64_t nx;
+    int64_t ny;
+    int64_t nw;
+    int64_t nh;
+
+    if (rect.w <= 0 || rect.h <= 0) {
+        return res;
+    }
+
+    nx = (int64_t)rect.x + (int64_t)dx;
+    ny = (int64_t)rect.y + (int64_t)dy;
+    nw = (int64_t)rect.w - (int64_t)dx * 2;
+    nh = (int64_t)rect.h - (int64_t)dy * 2;
+
+    if (nw <= 0 || nh <= 0) {
+        return res;
+    }
+
+    res.x = (int32_t)nx;
+    res.y = (int32_t)ny;
+    res.w = (int32_t)SOL_MIN(nw, (int64_t)INT32_MAX);
+    res.h = (int32_t)SOL_MIN(nh, (int64_t)INT32_MAX);
+    return res;
+}
+
+bool sol_rect_contains_point(sol_rect_t rect, int32_t x, int32_t y) {
+    if (rect.w <= 0 || rect.h <= 0) {
+        return false;
+    }
+    return ((int64_t)x >= (int64_t)rect.x) && ((int64_t)y >= (int64_t)rect.y) &&
+           ((int64_t)x < (int64_t)rect.x + (int64_t)rect.w) &&
+           ((int64_t)y < (int64_t)rect.y + (int64_t)rect.h);
+}
+
+bool sol_rect_equals(sol_rect_t a, sol_rect_t b) {
+    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+sol_status_t sol_surface_subview(sol_surface_t *dst, const sol_surface_t *src, sol_rect_t region) {
+    sol_rect_t bounds;
+    sol_rect_t inter;
+
+    if (dst == NULL || src == NULL || src->pixels == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (src->width <= 0 || src->height <= 0 || src->stride < src->width) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    bounds.x = 0;
+    bounds.y = 0;
+    bounds.w = src->width;
+    bounds.h = src->height;
+    inter = sol_rect_intersect(bounds, region);
+
+    if (inter.w <= 0 || inter.h <= 0) {
+        dst->pixels = NULL;
+        dst->width = 0;
+        dst->height = 0;
+        dst->stride = 0;
+        dst->clip = SOL_RECT(0, 0, 0, 0);
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    dst->pixels = src->pixels + (size_t)inter.y * (size_t)src->stride + (size_t)inter.x;
+    dst->width = inter.w;
+    dst->height = inter.h;
+    dst->stride = src->stride;
+    dst->clip = SOL_RECT(0, 0, inter.w, inter.h);
+    return SOL_OK;
+}
+
+void sol_clip_intersect(sol_surface_t *surf, sol_rect_t rect) {
+    if (surf == NULL) {
+        return;
+    }
+    surf->clip = sol_rect_intersect(surf->clip, rect);
+}
+
+void sol_clip_stack_init(sol_clip_stack_t *stack) {
+    if (stack == NULL) {
+        return;
+    }
+    stack->depth = 0;
+}
+
+sol_status_t sol_push_clip(sol_surface_t *surf, sol_clip_stack_t *stack, sol_rect_t rect) {
+    if (surf == NULL || stack == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (stack->depth < 0 || stack->depth >= SOL_CLIP_STACK_MAX) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    stack->rects[stack->depth++] = surf->clip;
+    surf->clip = sol_rect_intersect(surf->clip, rect);
+    return SOL_OK;
+}
+
+sol_status_t sol_pop_clip(sol_surface_t *surf, sol_clip_stack_t *stack) {
+    if (surf == NULL || stack == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (stack->depth <= 0 || stack->depth > SOL_CLIP_STACK_MAX) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    surf->clip = stack->rects[--stack->depth];
+    return SOL_OK;
+}
+
+SOL_PRIVATE bool sol__rect_contains_rect(sol_rect_t outer, sol_rect_t inner) {
+    int64_t ox2 = (int64_t)outer.x + (int64_t)outer.w;
+    int64_t oy2 = (int64_t)outer.y + (int64_t)outer.h;
+    int64_t ix2 = (int64_t)inner.x + (int64_t)inner.w;
+    int64_t iy2 = (int64_t)inner.y + (int64_t)inner.h;
+
+    return (int64_t)inner.x >= (int64_t)outer.x && (int64_t)inner.y >= (int64_t)outer.y &&
+           ix2 <= ox2 && iy2 <= oy2;
+}
+
+SOL_PRIVATE bool sol__rects_overlap_or_touch(sol_rect_t a, sol_rect_t b) {
+    int64_t ax2 = (int64_t)a.x + (int64_t)a.w;
+    int64_t ay2 = (int64_t)a.y + (int64_t)a.h;
+    int64_t bx2 = (int64_t)b.x + (int64_t)b.w;
+    int64_t by2 = (int64_t)b.y + (int64_t)b.h;
+
+    return (int64_t)a.x <= bx2 && ax2 >= (int64_t)b.x && (int64_t)a.y <= by2 && ay2 >= (int64_t)b.y;
+}
+
+SOL_PRIVATE int64_t sol__rect_area(sol_rect_t r) {
+    if (r.w <= 0 || r.h <= 0) {
+        return 0;
+    }
+    return (int64_t)r.w * (int64_t)r.h;
+}
+
+sol_status_t sol_dirty_init(sol_dirty_tracker_t *dt, int32_t width, int32_t height) {
+    if (dt == NULL || width <= 0 || height <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    dt->bounds = SOL_RECT(0, 0, width, height);
+    dt->count = 0;
+    dt->full_redraw = false;
+    return SOL_OK;
+}
+
+void sol_dirty_reset(sol_dirty_tracker_t *dt) {
+    if (dt == NULL) {
+        return;
+    }
+    dt->count = 0;
+    dt->full_redraw = false;
+}
+
+void sol_dirty_mark_all(sol_dirty_tracker_t *dt) {
+    if (dt == NULL) {
+        return;
+    }
+    dt->full_redraw = true;
+    dt->count = 1;
+    dt->rects[0] = dt->bounds;
+}
+
+void sol_dirty_add(sol_dirty_tracker_t *dt, sol_rect_t rect) {
+    sol_rect_t r;
+    int32_t i;
+
+    if (dt == NULL || dt->full_redraw) {
+        return;
+    }
+
+    r = sol_rect_intersect(dt->bounds, rect);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    /* Merge overlapping or contained rectangles iteratively */
+    for (i = 0; i < dt->count; /* incremented conditionally */) {
+        if (sol__rect_contains_rect(dt->rects[i], r)) {
+            return;
+        }
+        if (sol__rect_contains_rect(r, dt->rects[i]) ||
+            sol__rects_overlap_or_touch(r, dt->rects[i])) {
+            r = sol_rect_union(r, dt->rects[i]);
+            dt->rects[i] = dt->rects[--dt->count];
+            i = 0; /* Re-check merged rect against earlier entries */
+            continue;
+        }
+        ++i;
+    }
+
+    if (dt->count < SOL_DIRTY_MAX_RECTS) {
+        dt->rects[dt->count++] = r;
+        return;
+    }
+
+    /* Capacity full: merge into the rect that increases total area the least */
+    {
+        int32_t best_idx = 0;
+        int64_t best_cost = INT64_MAX;
+
+        for (i = 0; i < dt->count; ++i) {
+            sol_rect_t u = sol_rect_union(dt->rects[i], r);
+            int64_t cost = sol__rect_area(u) - sol__rect_area(dt->rects[i]);
+            if (cost < best_cost) {
+                best_cost = cost;
+                best_idx = i;
+            }
+        }
+        dt->rects[best_idx] = sol_rect_union(dt->rects[best_idx], r);
+    }
+}
+
+bool sol_dirty_is_empty(const sol_dirty_tracker_t *dt) {
+    if (dt == NULL) {
+        return true;
+    }
+    return !dt->full_redraw && dt->count == 0;
+}
+
+sol_rect_t sol_dirty_bounding_box(const sol_dirty_tracker_t *dt) {
+    sol_rect_t bbox = {0, 0, 0, 0};
+    int32_t i;
+
+    if (dt == NULL || sol_dirty_is_empty(dt)) {
+        return bbox;
+    }
+    if (dt->full_redraw) {
+        return dt->bounds;
+    }
+
+    bbox = dt->rects[0];
+    for (i = 1; i < dt->count; ++i) {
+        bbox = sol_rect_union(bbox, dt->rects[i]);
+    }
+    return bbox;
+}
+
+/* 0..90 deg sin LUT scaled by 65536 (pure C99 freestanding trig, zero libm) */
+static const uint16_t k_sin90_fp16[91] = {
+    0,     1144,  2287,  3430,  4572,  5712,  6850,  7987,  9121,  10252, 11380, 12505, 13626,
+    14742, 15855, 16962, 18064, 19161, 20252, 21336, 22415, 23486, 24550, 25607, 26656, 27697,
+    28729, 29753, 30767, 31772, 32768, 33754, 34729, 35693, 36647, 37590, 38521, 39441, 40348,
+    41243, 42126, 42995, 43852, 44695, 45525, 46341, 47143, 47930, 48703, 49461, 50203, 50931,
+    51643, 52339, 53020, 53684, 54332, 54963, 55578, 56175, 56756, 57319, 57865, 58393, 58903,
+    59396, 59870, 60326, 60764, 61183, 61584, 61966, 62328, 62672, 62997, 63303, 63589, 63856,
+    64104, 64332, 64540, 64729, 64898, 65048, 65177, 65287, 65376, 65446, 65496, 65526, 65535};
+
+int32_t sol__sin_deg_fp16(int32_t deg) {
+    int32_t d = deg % 360;
+    if (d < 0) {
+        d += 360;
+    }
+    if (d == 90) {
+        return SOL_FX16_ONE;
+    }
+    if (d == 270) {
+        return -SOL_FX16_ONE;
+    }
+    if (d <= 90) {
+        return (int32_t)k_sin90_fp16[d];
+    }
+    if (d <= 180) {
+        return (int32_t)k_sin90_fp16[180 - d];
+    }
+    if (d <= 270) {
+        return -(int32_t)k_sin90_fp16[d - 180];
+    }
+    return -(int32_t)k_sin90_fp16[360 - d];
+}
+
+int32_t sol__cos_deg_fp16(int32_t deg) {
+    return sol__sin_deg_fp16(deg + 90);
+}
 /* === END sol_core.c === */
+
+/* === BEGIN sol_blend.c === */
+
+sol_color_t sol_color_with_alpha(sol_color_t color, uint8_t alpha) {
+    return (color & 0x00FFFFFFu) | (((sol_color_t)alpha) << 24);
+}
+
+sol_color_t sol_color_lerp(sol_color_t a, sol_color_t b, uint8_t t) {
+    uint32_t wt = (uint32_t)t;
+    uint32_t inv_t = 255u - wt;
+
+    uint32_t out_a = sol__div255((uint32_t)SOL_COLOR_A(a) * inv_t + (uint32_t)SOL_COLOR_A(b) * wt);
+    uint32_t out_r = sol__div255((uint32_t)SOL_COLOR_R(a) * inv_t + (uint32_t)SOL_COLOR_R(b) * wt);
+    uint32_t out_g = sol__div255((uint32_t)SOL_COLOR_G(a) * inv_t + (uint32_t)SOL_COLOR_G(b) * wt);
+    uint32_t out_b = sol__div255((uint32_t)SOL_COLOR_B(a) * inv_t + (uint32_t)SOL_COLOR_B(b) * wt);
+
+    return SOL_ARGB(out_a, out_r, out_g, out_b);
+}
+
+uint16_t sol_srgb_to_linear(uint8_t srgb) {
+    /* Pure integer Chilliant sRGB polynomial: 0.012523*x + 0.682171*x^2 + 0.305306*x^3 */
+    uint64_t c = (uint64_t)srgb;
+    uint64_t t1 = (821ull * c) / 255ull;
+    uint64_t t2 = (44706ull * c * c) / (255ull * 255ull);
+    uint64_t t3 = (20008ull * c * c * c) / (255ull * 255ull * 255ull);
+    uint64_t sum = t1 + t2 + t3;
+    return (sum > 65535ull) ? 65535u : (uint16_t)sum;
+}
+
+uint8_t sol_linear_to_srgb(uint16_t linear) {
+    uint32_t lo = 0u;
+    uint32_t hi = 255u;
+    uint32_t best = 0u;
+    uint32_t best_diff = 0xFFFFFFFFu;
+
+    while (lo <= hi) {
+        uint32_t mid = lo + ((hi - lo) >> 1);
+        uint16_t val = sol_srgb_to_linear((uint8_t)mid);
+        uint32_t diff = (val > linear) ? (uint32_t)(val - linear) : (uint32_t)(linear - val);
+
+        if (diff < best_diff) {
+            best_diff = diff;
+            best = mid;
+        }
+        if (val == linear) {
+            return (uint8_t)mid;
+        }
+        if (val < linear) {
+            lo = mid + 1u;
+        } else {
+            if (mid == 0u) {
+                break;
+            }
+            hi = mid - 1u;
+        }
+    }
+    return (uint8_t)best;
+}
+
+sol_color_t sol_color_lerp_linear(sol_color_t a, sol_color_t b, uint8_t t) {
+    uint32_t wt = (uint32_t)t;
+    uint32_t inv_t = 255u - wt;
+    uint32_t out_a = sol__div255((uint32_t)SOL_COLOR_A(a) * inv_t + (uint32_t)SOL_COLOR_A(b) * wt);
+
+    uint32_t lr = (uint32_t)(((uint64_t)sol_srgb_to_linear(SOL_COLOR_R(a)) * inv_t +
+                              (uint64_t)sol_srgb_to_linear(SOL_COLOR_R(b)) * wt + 127ull) /
+                             255ull);
+    uint32_t lg = (uint32_t)(((uint64_t)sol_srgb_to_linear(SOL_COLOR_G(a)) * inv_t +
+                              (uint64_t)sol_srgb_to_linear(SOL_COLOR_G(b)) * wt + 127ull) /
+                             255ull);
+    uint32_t lb = (uint32_t)(((uint64_t)sol_srgb_to_linear(SOL_COLOR_B(a)) * inv_t +
+                              (uint64_t)sol_srgb_to_linear(SOL_COLOR_B(b)) * wt + 127ull) /
+                             255ull);
+
+    return SOL_ARGB(out_a, sol_linear_to_srgb((uint16_t)lr), sol_linear_to_srgb((uint16_t)lg),
+                    sol_linear_to_srgb((uint16_t)lb));
+}
+
+sol_color_t sol_color_blend(sol_color_t dst, sol_color_t src) {
+    return sol__blend_argb_fast(dst, src);
+}
+
+SOL_PRIVATE uint32_t sol__blend_ch_factor(uint32_t s_ch, uint32_t d_ch, uint32_t factor_s,
+                                          uint32_t factor_d) {
+    uint32_t v = sol__div255(s_ch * factor_s + d_ch * factor_d);
+    return (v > 255u) ? 255u : v;
+}
+
+SOL_PRIVATE uint32_t sol__overlay_ch(uint32_t s_ch, uint32_t d_ch) {
+    if (d_ch < 128u) {
+        return sol__div255(2u * s_ch * d_ch);
+    }
+    return 255u - sol__div255(2u * (255u - s_ch) * (255u - d_ch));
+}
+
+sol_color_t sol_color_blend_mode(sol_color_t dst, sol_color_t src, sol_blend_mode_t mode) {
+    uint32_t sa = SOL_COLOR_A(src);
+    uint32_t sr = SOL_COLOR_R(src);
+    uint32_t sg = SOL_COLOR_G(src);
+    uint32_t sb = SOL_COLOR_B(src);
+
+    uint32_t da = SOL_COLOR_A(dst);
+    uint32_t dr = SOL_COLOR_R(dst);
+    uint32_t dg = SOL_COLOR_G(dst);
+    uint32_t db = SOL_COLOR_B(dst);
+
+    uint32_t inv_sa = 255u - sa;
+    uint32_t inv_da = 255u - da;
+
+    switch (mode) {
+    case SOL_BLEND_NONE:
+        return src;
+
+    case SOL_BLEND_SRC_OVER:
+        return sol__blend_argb_fast(dst, src);
+
+    case SOL_BLEND_SRC_IN: {
+        uint32_t a = sol__div255(sa * da);
+        uint32_t r = sol__div255(sr * a);
+        uint32_t g = sol__div255(sg * a);
+        uint32_t b = sol__div255(sb * a);
+        return SOL_ARGB(a, r, g, b);
+    }
+
+    case SOL_BLEND_SRC_OUT: {
+        uint32_t a = sol__div255(sa * inv_da);
+        return SOL_ARGB(a, sr, sg, sb);
+    }
+
+    case SOL_BLEND_SRC_ATOP: {
+        uint32_t r = sol__blend_ch_factor(sr, dr, sa, inv_sa);
+        uint32_t g = sol__blend_ch_factor(sg, dg, sa, inv_sa);
+        uint32_t b = sol__blend_ch_factor(sb, db, sa, inv_sa);
+        return SOL_ARGB(da, r, g, b);
+    }
+
+    case SOL_BLEND_DST_OVER: {
+        if (da == 255u) {
+            return dst;
+        }
+        uint32_t a = da + sol__div255(sa * inv_da);
+        uint32_t r = sol__blend_ch_factor(dr, sr, da, inv_da);
+        uint32_t g = sol__blend_ch_factor(dg, sg, da, inv_da);
+        uint32_t b = sol__blend_ch_factor(db, sb, da, inv_da);
+        return SOL_ARGB(a, r, g, b);
+    }
+
+    case SOL_BLEND_ADD: {
+        uint32_t r = dr + sol__div255(sr * sa);
+        uint32_t g = dg + sol__div255(sg * sa);
+        uint32_t b = db + sol__div255(sb * sa);
+        uint32_t a = da + sa;
+        return SOL_ARGB((a > 255u) ? 255u : a, (r > 255u) ? 255u : r, (g > 255u) ? 255u : g,
+                        (b > 255u) ? 255u : b);
+    }
+
+    case SOL_BLEND_MULTIPLY: {
+        uint32_t mr = sol__div255(sr * dr);
+        uint32_t mg = sol__div255(sg * dg);
+        uint32_t mb = sol__div255(sb * db);
+        uint32_t r = sol__blend_ch_factor(mr, dr, sa, inv_sa);
+        uint32_t g = sol__blend_ch_factor(mg, dg, sa, inv_sa);
+        uint32_t b = sol__blend_ch_factor(mb, db, sa, inv_sa);
+        uint32_t a = sa + sol__div255(da * inv_sa);
+        return SOL_ARGB(a, r, g, b);
+    }
+
+    case SOL_BLEND_SCREEN: {
+        uint32_t scr_r = 255u - sol__div255((255u - sr) * (255u - dr));
+        uint32_t scr_g = 255u - sol__div255((255u - sg) * (255u - dg));
+        uint32_t scr_b = 255u - sol__div255((255u - sb) * (255u - db));
+        uint32_t r = sol__blend_ch_factor(scr_r, dr, sa, inv_sa);
+        uint32_t g = sol__blend_ch_factor(scr_g, dg, sa, inv_sa);
+        uint32_t b = sol__blend_ch_factor(scr_b, db, sa, inv_sa);
+        uint32_t a = sa + sol__div255(da * inv_sa);
+        return SOL_ARGB(a, r, g, b);
+    }
+
+    case SOL_BLEND_OVERLAY: {
+        uint32_t ov_r = sol__overlay_ch(sr, dr);
+        uint32_t ov_g = sol__overlay_ch(sg, dg);
+        uint32_t ov_b = sol__overlay_ch(sb, db);
+        uint32_t r = sol__blend_ch_factor(ov_r, dr, sa, inv_sa);
+        uint32_t g = sol__blend_ch_factor(ov_g, dg, sa, inv_sa);
+        uint32_t b = sol__blend_ch_factor(ov_b, db, sa, inv_sa);
+        uint32_t a = sa + sol__div255(da * inv_sa);
+        return SOL_ARGB(a, r, g, b);
+    }
+
+    default:
+        return sol__blend_argb_fast(dst, src);
+    }
+}
+
+sol_color_t sol_color_premul(sol_color_t color) {
+    uint32_t a = SOL_COLOR_A(color);
+    if (a == 0u) {
+        return 0u;
+    }
+    if (a == 255u) {
+        return color;
+    }
+    return SOL_ARGB(a, sol__div255((uint32_t)SOL_COLOR_R(color) * a),
+                    sol__div255((uint32_t)SOL_COLOR_G(color) * a),
+                    sol__div255((uint32_t)SOL_COLOR_B(color) * a));
+}
+
+sol_color_t sol_color_unpremul(sol_color_t premul_color) {
+    uint32_t a = SOL_COLOR_A(premul_color);
+    if (a == 0u) {
+        return 0u;
+    }
+    if (a == 255u) {
+        return premul_color;
+    }
+
+    uint32_t r = ((uint32_t)SOL_COLOR_R(premul_color) * 255u + (a >> 1)) / a;
+    uint32_t g = ((uint32_t)SOL_COLOR_G(premul_color) * 255u + (a >> 1)) / a;
+    uint32_t b = ((uint32_t)SOL_COLOR_B(premul_color) * 255u + (a >> 1)) / a;
+
+    return SOL_ARGB(a, (r > 255u) ? 255u : r, (g > 255u) ? 255u : g, (b > 255u) ? 255u : b);
+}
+
+sol_color_t sol_color_blend_premul(sol_color_t dst_pm, sol_color_t src_pm) {
+    uint32_t sa = SOL_COLOR_A(src_pm);
+    uint32_t inv_sa;
+
+    if (sa == 0u) {
+        return dst_pm;
+    }
+    if (sa == 255u) {
+        return src_pm;
+    }
+
+    inv_sa = 255u - sa;
+    uint32_t a = sa + sol__div255((uint32_t)SOL_COLOR_A(dst_pm) * inv_sa);
+    uint32_t r =
+        (uint32_t)SOL_COLOR_R(src_pm) + sol__div255((uint32_t)SOL_COLOR_R(dst_pm) * inv_sa);
+    uint32_t g =
+        (uint32_t)SOL_COLOR_G(src_pm) + sol__div255((uint32_t)SOL_COLOR_G(dst_pm) * inv_sa);
+    uint32_t b =
+        (uint32_t)SOL_COLOR_B(src_pm) + sol__div255((uint32_t)SOL_COLOR_B(dst_pm) * inv_sa);
+
+    return SOL_ARGB((a > 255u) ? 255u : a, (r > 255u) ? 255u : r, (g > 255u) ? 255u : g,
+                    (b > 255u) ? 255u : b);
+}
+
+sol_color_t sol_color_from_hsv(uint16_t hue_deg, uint8_t sat, uint8_t val, uint8_t alpha) {
+    uint32_t h = (uint32_t)(hue_deg % 360u);
+    uint32_t s = (uint32_t)sat;
+    uint32_t v = (uint32_t)val;
+    uint32_t reg;
+    uint32_t f_num;
+    uint32_t p;
+    uint32_t q;
+    uint32_t t;
+
+    if (s == 0u) {
+        return SOL_ARGB(alpha, v, v, v);
+    }
+
+    reg = h / 60u;
+    f_num = h % 60u;
+
+    p = (v * (255u - s) + 127u) / 255u;
+    q = (v * (255u * 60u - s * f_num) + 255u * 30u) / (255u * 60u);
+    t = (v * (255u * 60u - s * (60u - f_num)) + 255u * 30u) / (255u * 60u);
+
+    switch (reg) {
+    case 0:
+        return SOL_ARGB(alpha, v, t, p);
+    case 1:
+        return SOL_ARGB(alpha, q, v, p);
+    case 2:
+        return SOL_ARGB(alpha, p, v, t);
+    case 3:
+        return SOL_ARGB(alpha, p, q, v);
+    case 4:
+        return SOL_ARGB(alpha, t, p, v);
+    default:
+        return SOL_ARGB(alpha, v, p, q);
+    }
+}
+
+void sol_color_to_hsv(sol_color_t color, uint16_t *out_hue, uint8_t *out_sat, uint8_t *out_val) {
+    uint32_t r = SOL_COLOR_R(color);
+    uint32_t g = SOL_COLOR_G(color);
+    uint32_t b = SOL_COLOR_B(color);
+    uint32_t max_c = SOL_MAX(r, SOL_MAX(g, b));
+    uint32_t min_c = SOL_MIN(r, SOL_MIN(g, b));
+    uint32_t delta = max_c - min_c;
+    int32_t h = 0;
+    uint8_t s = 0u;
+
+    if (delta > 0u) {
+        s = (uint8_t)((delta * 255u + (max_c >> 1)) / max_c);
+        if (max_c == r) {
+            h = (60 * ((int32_t)g - (int32_t)b)) / (int32_t)delta;
+            if (h < 0) {
+                h += 360;
+            }
+        } else if (max_c == g) {
+            h = 120 + (60 * ((int32_t)b - (int32_t)r)) / (int32_t)delta;
+        } else {
+            h = 240 + (60 * ((int32_t)r - (int32_t)g)) / (int32_t)delta;
+        }
+    }
+
+    if (out_hue != NULL) {
+        *out_hue = (uint16_t)h;
+    }
+    if (out_sat != NULL) {
+        *out_sat = s;
+    }
+    if (out_val != NULL) {
+        *out_val = (uint8_t)max_c;
+    }
+}
+
+SOL_PRIVATE uint8_t sol__hue_to_rgb_ch(int32_t p255, int32_t q255, int32_t t360) {
+    int32_t t = t360;
+    int32_t res;
+
+    if (t < 0) {
+        t += 360;
+    }
+    if (t >= 360) {
+        t -= 360;
+    }
+
+    if (t < 60) {
+        res = p255 + ((q255 - p255) * t + 30) / 60;
+    } else if (t < 180) {
+        res = q255;
+    } else if (t < 240) {
+        res = p255 + ((q255 - p255) * (240 - t) + 30) / 60;
+    } else {
+        res = p255;
+    }
+
+    if (res < 0) {
+        res = 0;
+    } else if (res > 255) {
+        res = 255;
+    }
+    return (uint8_t)res;
+}
+
+sol_color_t sol_color_from_hsl(uint16_t hue_deg, uint8_t sat, uint8_t light, uint8_t alpha) {
+    int32_t h = (int32_t)(hue_deg % 360u);
+    int32_t s = (int32_t)sat;
+    int32_t l = (int32_t)light;
+    int32_t q;
+    int32_t p;
+
+    if (s == 0) {
+        return SOL_ARGB(alpha, l, l, l);
+    }
+
+    if (l < 128) {
+        q = (l * (255 + s) + 127) / 255;
+    } else {
+        q = l + s - (l * s + 127) / 255;
+    }
+    p = 2 * l - q;
+
+    return SOL_ARGB(alpha, sol__hue_to_rgb_ch(p, q, h + 120), sol__hue_to_rgb_ch(p, q, h),
+                    sol__hue_to_rgb_ch(p, q, h - 120));
+}
+
+void sol_color_to_hsl(sol_color_t color, uint16_t *out_hue, uint8_t *out_sat, uint8_t *out_light) {
+    uint32_t r = SOL_COLOR_R(color);
+    uint32_t g = SOL_COLOR_G(color);
+    uint32_t b = SOL_COLOR_B(color);
+    uint32_t max_c = SOL_MAX(r, SOL_MAX(g, b));
+    uint32_t min_c = SOL_MIN(r, SOL_MIN(g, b));
+    uint32_t delta = max_c - min_c;
+    uint32_t l = (max_c + min_c + 1u) >> 1;
+    uint32_t s = 0u;
+    int32_t h = 0;
+
+    if (delta > 0u) {
+        uint32_t denom = (l < 128u) ? (max_c + min_c) : (510u - max_c - min_c);
+        if (denom > 0u) {
+            s = (delta * 255u + (denom >> 1)) / denom;
+            if (s > 255u) {
+                s = 255u;
+            }
+        }
+
+        if (max_c == r) {
+            h = (60 * ((int32_t)g - (int32_t)b)) / (int32_t)delta;
+            if (h < 0) {
+                h += 360;
+            }
+        } else if (max_c == g) {
+            h = 120 + (60 * ((int32_t)b - (int32_t)r)) / (int32_t)delta;
+        } else {
+            h = 240 + (60 * ((int32_t)r - (int32_t)g)) / (int32_t)delta;
+        }
+    }
+
+    if (out_hue != NULL) {
+        *out_hue = (uint16_t)h;
+    }
+    if (out_sat != NULL) {
+        *out_sat = (uint8_t)s;
+    }
+    if (out_light != NULL) {
+        *out_light = (uint8_t)l;
+    }
+}
+
+SOL_PRIVATE int sol__hex_digit(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return 10 + (c - 'a');
+    }
+    if (c >= 'A' && c <= 'F') {
+        return 10 + (c - 'A');
+    }
+    return -1;
+}
+
+sol_status_t sol_color_from_hex(const char *hex, sol_color_t *out_color) {
+    size_t len = 0u;
+    uint32_t vals[8];
+
+    if (hex == NULL || out_color == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    if (hex[0] == '#') {
+        hex++;
+    } else if (hex[0] == '0' && (hex[1] == 'x' || hex[1] == 'X')) {
+        hex += 2;
+    }
+
+    while (hex[len] != '\0') {
+        if (len >= 8u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        int d = sol__hex_digit(hex[len]);
+        if (d < 0) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        vals[len++] = (uint32_t)d;
+    }
+
+    if (len == 3u) {
+        *out_color = SOL_RGB(vals[0] * 17u, vals[1] * 17u, vals[2] * 17u);
+        return SOL_OK;
+    }
+    if (len == 6u) {
+        *out_color =
+            SOL_RGB((vals[0] << 4) | vals[1], (vals[2] << 4) | vals[3], (vals[4] << 4) | vals[5]);
+        return SOL_OK;
+    }
+    if (len == 8u) {
+        size_t i;
+        uint32_t acc = 0u;
+        for (i = 0u; i < 8u; ++i) {
+            acc = (acc << 4) | vals[i];
+        }
+        *out_color = (sol_color_t)acc;
+        return SOL_OK;
+    }
+
+    return SOL_ERR_INVALID_ARG;
+}
+
+sol_status_t sol_color_to_hex(sol_color_t color, char *out_buf, size_t buf_size,
+                              bool include_alpha) {
+    static const char k_hex[] = "0123456789ABCDEF";
+    size_t needed = include_alpha ? 10u : 8u;
+    size_t pos = 0u;
+
+    if (out_buf == NULL || buf_size < needed) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    out_buf[pos++] = '#';
+    if (include_alpha) {
+        uint8_t a = SOL_COLOR_A(color);
+        out_buf[pos++] = k_hex[(a >> 4) & 0x0Fu];
+        out_buf[pos++] = k_hex[a & 0x0Fu];
+    }
+
+    {
+        uint8_t r = SOL_COLOR_R(color);
+        uint8_t g = SOL_COLOR_G(color);
+        uint8_t b = SOL_COLOR_B(color);
+
+        out_buf[pos++] = k_hex[(r >> 4) & 0x0Fu];
+        out_buf[pos++] = k_hex[r & 0x0Fu];
+        out_buf[pos++] = k_hex[(g >> 4) & 0x0Fu];
+        out_buf[pos++] = k_hex[g & 0x0Fu];
+        out_buf[pos++] = k_hex[(b >> 4) & 0x0Fu];
+        out_buf[pos++] = k_hex[b & 0x0Fu];
+        out_buf[pos] = '\0';
+    }
+    return SOL_OK;
+}
+
+uint8_t sol_color_luminance(sol_color_t color) {
+    uint64_t lr = (uint64_t)sol_srgb_to_linear(SOL_COLOR_R(color));
+    uint64_t lg = (uint64_t)sol_srgb_to_linear(SOL_COLOR_G(color));
+    uint64_t lb = (uint64_t)sol_srgb_to_linear(SOL_COLOR_B(color));
+    uint64_t lin_lum = (2126ull * lr + 7152ull * lg + 722ull * lb + 5000ull) / 10000ull;
+
+    return sol_linear_to_srgb((lin_lum > 65535ull) ? 65535u : (uint16_t)lin_lum);
+}
+
+uint32_t sol_color_contrast_x100(sol_color_t a, sol_color_t b) {
+    uint64_t la = (2126ull * (uint64_t)sol_srgb_to_linear(SOL_COLOR_R(a)) +
+                   7152ull * (uint64_t)sol_srgb_to_linear(SOL_COLOR_G(a)) +
+                   722ull * (uint64_t)sol_srgb_to_linear(SOL_COLOR_B(a)) + 5000ull) /
+                  10000ull;
+    uint64_t lb = (2126ull * (uint64_t)sol_srgb_to_linear(SOL_COLOR_R(b)) +
+                   7152ull * (uint64_t)sol_srgb_to_linear(SOL_COLOR_G(b)) +
+                   722ull * (uint64_t)sol_srgb_to_linear(SOL_COLOR_B(b)) + 5000ull) /
+                  10000ull;
+
+    uint64_t l1 = (la > lb) ? la : lb;
+    uint64_t l2 = (la > lb) ? lb : la;
+    uint64_t num = 100ull * (l1 + 3277ull);
+    uint64_t den = l2 + 3277ull;
+
+    return (uint32_t)((num + (den >> 1)) / den);
+}
+
+void sol_blend_pixel(sol_surface_t *surf, int32_t x, int32_t y, sol_color_t color) {
+    size_t idx;
+
+    if (surf == NULL || surf->pixels == NULL) {
+        return;
+    }
+    if (x < surf->clip.x || y < surf->clip.y || x >= surf->clip.x + surf->clip.w ||
+        y >= surf->clip.y + surf->clip.h) {
+        return;
+    }
+
+    idx = (size_t)y * (size_t)surf->stride + (size_t)x;
+    surf->pixels[idx] = sol__blend_argb_fast(surf->pixels[idx], color);
+}
+
+void sol_blend_pixel_mode(sol_surface_t *surf, int32_t x, int32_t y, sol_color_t color,
+                          sol_blend_mode_t mode) {
+    size_t idx;
+
+    if (surf == NULL || surf->pixels == NULL) {
+        return;
+    }
+    if (x < surf->clip.x || y < surf->clip.y || x >= surf->clip.x + surf->clip.w ||
+        y >= surf->clip.y + surf->clip.h) {
+        return;
+    }
+
+    idx = (size_t)y * (size_t)surf->stride + (size_t)x;
+    surf->pixels[idx] = sol_color_blend_mode(surf->pixels[idx], color, mode);
+}
+
+void sol_fill_rect_blend(sol_surface_t *surf, sol_rect_t rect, sol_color_t color,
+                         sol_blend_mode_t mode) {
+    sol_rect_t r;
+    int32_t row;
+    int32_t col;
+
+    if (surf == NULL || surf->pixels == NULL) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    for (row = 0; row < r.h; ++row) {
+        uint32_t *dst = surf->pixels + (size_t)(r.y + row) * (size_t)surf->stride + (size_t)r.x;
+        for (col = 0; col < r.w; ++col) {
+            dst[col] = sol_color_blend_mode(dst[col], color, mode);
+        }
+    }
+}
+
+sol_color_t sol_gradient_eval(const sol_gradient_stop_t *stops, size_t count, uint8_t t,
+                              bool linear_gamma) {
+    size_t i;
+
+    if (stops == NULL || count == 0u) {
+        return SOL_COLOR_TRANSPARENT;
+    }
+    if (count == 1u || t <= stops[0].pos) {
+        return stops[0].color;
+    }
+    if (t >= stops[count - 1u].pos) {
+        return stops[count - 1u].color;
+    }
+
+    for (i = 0u; i + 1u < count; ++i) {
+        uint8_t p0 = stops[i].pos;
+        uint8_t p1 = stops[i + 1u].pos;
+        if (t >= p0 && t <= p1) {
+            if (p1 <= p0) {
+                return stops[i + 1u].color;
+            }
+            uint8_t local_t = (uint8_t)(((uint32_t)(t - p0) * 255u) / (uint32_t)(p1 - p0));
+            return linear_gamma
+                       ? sol_color_lerp_linear(stops[i].color, stops[i + 1u].color, local_t)
+                       : sol_color_lerp(stops[i].color, stops[i + 1u].color, local_t);
+        }
+    }
+
+    return stops[count - 1u].color;
+}
+
+void sol_fill_rect_gradient_linear(sol_surface_t *surf, sol_rect_t rect, int32_t x0, int32_t y0,
+                                   int32_t x1, int32_t y1, const sol_gradient_stop_t *stops,
+                                   size_t stop_count, bool linear_gamma) {
+    sol_rect_t r;
+    int64_t dx;
+    int64_t dy;
+    int64_t len2;
+    sol_color_t grad_lut[256];
+    int32_t i;
+    int32_t row;
+    int32_t col;
+
+    if (surf == NULL || surf->pixels == NULL || stops == NULL || stop_count == 0u) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    dx = (int64_t)x1 - (int64_t)x0;
+    dy = (int64_t)y1 - (int64_t)y0;
+    len2 = dx * dx + dy * dy;
+
+    if (len2 == 0) {
+        sol_fill_rect(surf, r, stops[0].color);
+        return;
+    }
+
+    for (i = 0; i < 256; ++i) {
+        grad_lut[i] = sol_gradient_eval(stops, stop_count, (uint8_t)i, linear_gamma);
+    }
+
+    for (row = r.y; row < r.y + r.h; ++row) {
+        uint32_t *dst = surf->pixels + (size_t)row * (size_t)surf->stride;
+        int64_t proj = ((int64_t)r.x - (int64_t)x0) * dx + ((int64_t)row - (int64_t)y0) * dy;
+
+        for (col = r.x; col < r.x + r.w; ++col) {
+            uint8_t t;
+            sol_color_t c;
+            if (proj <= 0) {
+                t = 0u;
+            } else if (proj >= len2) {
+                t = 255u;
+            } else {
+                t = (uint8_t)((proj * 255) / len2);
+            }
+            c = grad_lut[t];
+            dst[col] = sol__blend_argb_fast(dst[col], c);
+            proj += dx;
+        }
+    }
+}
+
+void sol_fill_rect_gradient_radial(sol_surface_t *surf, sol_rect_t rect, int32_t cx, int32_t cy,
+                                   int32_t radius, const sol_gradient_stop_t *stops,
+                                   size_t stop_count, bool linear_gamma) {
+    sol_rect_t r;
+    sol_color_t grad_lut[256];
+    int32_t i;
+    int32_t row;
+    int32_t col;
+
+    if (surf == NULL || surf->pixels == NULL || stops == NULL || stop_count == 0u) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    if (radius <= 0) {
+        sol_fill_rect(surf, r, stops[stop_count - 1u].color);
+        return;
+    }
+
+    for (i = 0; i < 256; ++i) {
+        grad_lut[i] = sol_gradient_eval(stops, stop_count, (uint8_t)i, linear_gamma);
+    }
+
+    for (row = r.y; row < r.y + r.h; ++row) {
+        uint32_t *dst = surf->pixels + (size_t)row * (size_t)surf->stride;
+        int64_t dy = (int64_t)row - (int64_t)cy;
+        uint64_t dy2 = (uint64_t)(dy * dy);
+        int64_t dx0 = (int64_t)r.x - (int64_t)cx;
+        uint64_t dist = (uint64_t)sol__isqrt64((uint64_t)(dx0 * dx0) + dy2);
+
+        for (col = r.x; col < r.x + r.w; ++col) {
+            int64_t dx = (int64_t)col - (int64_t)cx;
+            uint64_t dist2 = (uint64_t)(dx * dx) + dy2;
+            uint8_t t;
+            sol_color_t c;
+
+            if (col <= cx) {
+                while (dist * dist > dist2) {
+                    dist--;
+                }
+            } else {
+                while ((dist + 1u) * (dist + 1u) <= dist2) {
+                    dist++;
+                }
+            }
+
+            t = (dist >= (uint64_t)radius) ? 255u : (uint8_t)((dist * 255ull) / (uint64_t)radius);
+            c = grad_lut[t];
+            dst[col] = sol__blend_argb_fast(dst[col], c);
+        }
+    }
+}
+
+void sol_fill_rect_gradient_4(sol_surface_t *surf, sol_rect_t rect, sol_color_t tl, sol_color_t tr,
+                              sol_color_t br, sol_color_t bl) {
+    sol_rect_t r;
+    int32_t denom_w;
+    int32_t denom_h;
+    int32_t row;
+    int32_t col;
+    bool all_opaque;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    denom_w = (rect.w > 1) ? (rect.w - 1) : 1;
+    denom_h = (rect.h > 1) ? (rect.h - 1) : 1;
+    all_opaque = (SOL_COLOR_A(tl) == 255u && SOL_COLOR_A(tr) == 255u && SOL_COLOR_A(br) == 255u &&
+                  SOL_COLOR_A(bl) == 255u);
+
+    for (row = r.y; row < r.y + r.h; ++row) {
+        uint8_t ty = (uint8_t)(((int64_t)(row - rect.y) * 255) / denom_h);
+        sol_color_t left_c = sol_color_lerp(tl, bl, ty);
+        sol_color_t right_c = sol_color_lerp(tr, br, ty);
+        uint32_t *dst = surf->pixels + (size_t)row * (size_t)surf->stride;
+
+        int32_t dr =
+            (((int32_t)SOL_COLOR_R(right_c) - (int32_t)SOL_COLOR_R(left_c)) << 16) / denom_w;
+        int32_t dg =
+            (((int32_t)SOL_COLOR_G(right_c) - (int32_t)SOL_COLOR_G(left_c)) << 16) / denom_w;
+        int32_t db =
+            (((int32_t)SOL_COLOR_B(right_c) - (int32_t)SOL_COLOR_B(left_c)) << 16) / denom_w;
+        int32_t x_off = r.x - rect.x;
+        int32_t r_fp = ((int32_t)SOL_COLOR_R(left_c) << 16) + 0x8000 + dr * x_off;
+        int32_t g_fp = ((int32_t)SOL_COLOR_G(left_c) << 16) + 0x8000 + dg * x_off;
+        int32_t b_fp = ((int32_t)SOL_COLOR_B(left_c) << 16) + 0x8000 + db * x_off;
+
+        if (all_opaque) {
+            for (col = r.x; col < r.x + r.w; ++col) {
+                uint32_t rr = (uint32_t)((r_fp < 0) ? 0 : ((r_fp > 0xFF0000) ? 255 : (r_fp >> 16)));
+                uint32_t gg = (uint32_t)((g_fp < 0) ? 0 : ((g_fp > 0xFF0000) ? 255 : (g_fp >> 16)));
+                uint32_t bb = (uint32_t)((b_fp < 0) ? 0 : ((b_fp > 0xFF0000) ? 255 : (b_fp >> 16)));
+                dst[col] = 0xFF000000u | (rr << 16) | (gg << 8) | bb;
+                r_fp += dr;
+                g_fp += dg;
+                b_fp += db;
+            }
+        } else {
+            int32_t da =
+                (((int32_t)SOL_COLOR_A(right_c) - (int32_t)SOL_COLOR_A(left_c)) << 16) / denom_w;
+            int32_t a_fp = ((int32_t)SOL_COLOR_A(left_c) << 16) + 0x8000 + da * x_off;
+            for (col = r.x; col < r.x + r.w; ++col) {
+                uint32_t aa = (uint32_t)((a_fp < 0) ? 0 : ((a_fp > 0xFF0000) ? 255 : (a_fp >> 16)));
+                uint32_t rr = (uint32_t)((r_fp < 0) ? 0 : ((r_fp > 0xFF0000) ? 255 : (r_fp >> 16)));
+                uint32_t gg = (uint32_t)((g_fp < 0) ? 0 : ((g_fp > 0xFF0000) ? 255 : (g_fp >> 16)));
+                uint32_t bb = (uint32_t)((b_fp < 0) ? 0 : ((b_fp > 0xFF0000) ? 255 : (b_fp >> 16)));
+                dst[col] = sol__blend_argb_fast(dst[col], SOL_ARGB(aa, rr, gg, bb));
+                a_fp += da;
+                r_fp += dr;
+                g_fp += dg;
+                b_fp += db;
+            }
+        }
+    }
+}
+/* === END sol_blend.c === */
+
+/* === BEGIN sol_draw.c === */
+
+/* Unchecked span plotter: caller guarantees y and [x0, x1] are inside surf->clip */
+SOL_PRIVATE void sol__draw_hline_clipped(sol_surface_t *surf, int32_t x0, int32_t x1, int32_t y,
+                                         sol_color_t color) {
+    uint32_t *dst;
+    int32_t count;
+    uint32_t sa = SOL_COLOR_A(color);
+
+    if (sa == 0u || x0 > x1) {
+        return;
+    }
+
+    dst = surf->pixels + (size_t)y * (size_t)surf->stride + (size_t)x0;
+    count = x1 - x0 + 1;
+
+    if (sa == 255u) {
+        sol__simd_fill_span(dst, count, color);
+    } else {
+        sol__simd_blend_span(dst, count, color);
+    }
+}
+
+SOL_PRIVATE void sol__draw_hline_span(sol_surface_t *surf, int32_t x0, int32_t x1, int32_t y,
+                                      sol_color_t color) {
+    int32_t clip_x1;
+    int32_t clip_y1;
+
+    if (surf == NULL || surf->pixels == NULL) {
+        return;
+    }
+    if (surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+
+    if (x0 > x1) {
+        int32_t tmp = x0;
+        x0 = x1;
+        x1 = tmp;
+    }
+
+    clip_x1 = surf->clip.x + surf->clip.w - 1;
+    clip_y1 = surf->clip.y + surf->clip.h - 1;
+
+    if (y < surf->clip.y || y > clip_y1 || x1 < surf->clip.x || x0 > clip_x1) {
+        return;
+    }
+
+    if (x0 < surf->clip.x) {
+        x0 = surf->clip.x;
+    }
+    if (x1 > clip_x1) {
+        x1 = clip_x1;
+    }
+
+    sol__draw_hline_clipped(surf, x0, x1, y, color);
+}
+
+SOL_PRIVATE void sol__draw_plot(sol_surface_t *surf, int32_t x, int32_t y, sol_color_t color) {
+    if (x < surf->clip.x || y < surf->clip.y || x >= surf->clip.x + surf->clip.w ||
+        y >= surf->clip.y + surf->clip.h) {
+        return;
+    }
+
+    size_t idx = (size_t)y * (size_t)surf->stride + (size_t)x;
+    surf->pixels[idx] = sol__blend_argb_fast(surf->pixels[idx], color);
+}
+
+void sol_draw_hline(sol_surface_t *surf, int32_t x, int32_t y, int32_t len, sol_color_t color) {
+    if (len <= 0) {
+        return;
+    }
+    sol__draw_hline_span(surf, x, (int32_t)((int64_t)x + (int64_t)len - 1), y, color);
+}
+
+void sol_draw_vline(sol_surface_t *surf, int32_t x, int32_t y, int32_t len, sol_color_t color) {
+    int32_t y0;
+    int32_t y1;
+    int32_t clip_x1;
+    int32_t clip_y1;
+    int32_t row;
+    uint32_t sa;
+
+    if (surf == NULL || surf->pixels == NULL || len <= 0) {
+        return;
+    }
+    if (surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+
+    sa = SOL_COLOR_A(color);
+    if (sa == 0u) {
+        return;
+    }
+
+    clip_x1 = surf->clip.x + surf->clip.w - 1;
+    clip_y1 = surf->clip.y + surf->clip.h - 1;
+    if (x < surf->clip.x || x > clip_x1) {
+        return;
+    }
+
+    y0 = y;
+    y1 = (int32_t)SOL_MIN((int64_t)y + (int64_t)len - 1, (int64_t)clip_y1);
+    if (y0 < surf->clip.y) {
+        y0 = surf->clip.y;
+    }
+    if (y0 > y1) {
+        return;
+    }
+
+    if (sa == 255u) {
+        for (row = y0; row <= y1; ++row) {
+            surf->pixels[(size_t)row * (size_t)surf->stride + (size_t)x] = color;
+        }
+    } else {
+        for (row = y0; row <= y1; ++row) {
+            size_t idx = (size_t)row * (size_t)surf->stride + (size_t)x;
+            surf->pixels[idx] = sol__blend_argb_fast(surf->pixels[idx], color);
+        }
+    }
+}
+
+/* Cohen-Sutherland outcodes for line clipping */
+#define SOL__OC_INSIDE 0
+#define SOL__OC_LEFT 1
+#define SOL__OC_RIGHT 2
+#define SOL__OC_BOTTOM 4
+#define SOL__OC_TOP 8
+
+SOL_PRIVATE int sol__outcode(int64_t x, int64_t y, int64_t xmin, int64_t ymin, int64_t xmax,
+                             int64_t ymax) {
+    int code = SOL__OC_INSIDE;
+    if (x < xmin) {
+        code |= SOL__OC_LEFT;
+    } else if (x > xmax) {
+        code |= SOL__OC_RIGHT;
+    }
+    if (y < ymin) {
+        code |= SOL__OC_TOP;
+    } else if (y > ymax) {
+        code |= SOL__OC_BOTTOM;
+    }
+    return code;
+}
+
+void sol_draw_line(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                   sol_color_t color) {
+    int64_t xmin;
+    int64_t ymin;
+    int64_t xmax;
+    int64_t ymax;
+    int64_t lx0 = x0;
+    int64_t ly0 = y0;
+    int64_t lx1 = x1;
+    int64_t ly1 = y1;
+    int oc0;
+    int oc1;
+    bool accept = false;
+
+    if (surf == NULL || surf->pixels == NULL) {
+        return;
+    }
+    if (surf->clip.w <= 0 || surf->clip.h <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    xmin = surf->clip.x;
+    ymin = surf->clip.y;
+    xmax = (int64_t)surf->clip.x + (int64_t)surf->clip.w - 1;
+    ymax = (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1;
+
+    oc0 = sol__outcode(lx0, ly0, xmin, ymin, xmax, ymax);
+    oc1 = sol__outcode(lx1, ly1, xmin, ymin, xmax, ymax);
+
+    for (;;) {
+        if ((oc0 | oc1) == 0) {
+            accept = true;
+            break;
+        }
+        if ((oc0 & oc1) != 0) {
+            break;
+        }
+
+        int out = oc0 != 0 ? oc0 : oc1;
+        int64_t x = 0;
+        int64_t y = 0;
+
+        if ((out & SOL__OC_BOTTOM) != 0) {
+            x = lx0 + (lx1 - lx0) * (ymax - ly0) / (ly1 - ly0);
+            y = ymax;
+        } else if ((out & SOL__OC_TOP) != 0) {
+            x = lx0 + (lx1 - lx0) * (ymin - ly0) / (ly1 - ly0);
+            y = ymin;
+        } else if ((out & SOL__OC_RIGHT) != 0) {
+            y = ly0 + (ly1 - ly0) * (xmax - lx0) / (lx1 - lx0);
+            x = xmax;
+        } else if ((out & SOL__OC_LEFT) != 0) {
+            y = ly0 + (ly1 - ly0) * (xmin - lx0) / (lx1 - lx0);
+            x = xmin;
+        }
+
+        if (out == oc0) {
+            lx0 = x;
+            ly0 = y;
+            oc0 = sol__outcode(lx0, ly0, xmin, ymin, xmax, ymax);
+        } else {
+            lx1 = x;
+            ly1 = y;
+            oc1 = sol__outcode(lx1, ly1, xmin, ymin, xmax, ymax);
+        }
+    }
+
+    if (!accept) {
+        return;
+    }
+
+    if (ly0 == ly1) {
+        sol__draw_hline_span(surf, (int32_t)lx0, (int32_t)lx1, (int32_t)ly0, color);
+        return;
+    }
+    if (lx0 == lx1) {
+        int32_t top = (int32_t)SOL_MIN(ly0, ly1);
+        int32_t bot = (int32_t)SOL_MAX(ly0, ly1);
+        sol_draw_vline(surf, (int32_t)lx0, top, bot - top + 1, color);
+        return;
+    }
+
+    {
+        int32_t cx = (int32_t)lx0;
+        int32_t cy = (int32_t)ly0;
+        int32_t ex = (int32_t)lx1;
+        int32_t ey = (int32_t)ly1;
+        int32_t dx = ex > cx ? (ex - cx) : (cx - ex);
+        int32_t dy = ey > cy ? (ey - cy) : (cy - ey);
+        int32_t sx = cx < ex ? 1 : -1;
+        int32_t sy = cy < ey ? 1 : -1;
+        int32_t err = dx - dy;
+
+        for (;;) {
+            size_t idx = (size_t)cy * (size_t)surf->stride + (size_t)cx;
+            surf->pixels[idx] = sol__blend_argb_fast(surf->pixels[idx], color);
+
+            if (cx == ex && cy == ey) {
+                break;
+            }
+            int32_t e2 = 2 * err;
+            if (e2 > -dy) {
+                err -= dy;
+                cx += sx;
+            }
+            if (e2 < dx) {
+                err += dx;
+                cy += sy;
+            }
+        }
+    }
+}
+
+void sol_fill_rect(sol_surface_t *surf, sol_rect_t rect, sol_color_t color) {
+    sol_rect_t r;
+    int32_t row;
+
+    if (surf == NULL || surf->pixels == NULL || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    for (row = 0; row < r.h; ++row) {
+        sol__draw_hline_clipped(surf, r.x, r.x + r.w - 1, r.y + row, color);
+    }
+}
+
+void sol_draw_rect(sol_surface_t *surf, sol_rect_t rect, sol_color_t color) {
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0) {
+        return;
+    }
+    if (rect.h == 1) {
+        sol_draw_hline(surf, rect.x, rect.y, rect.w, color);
+        return;
+    }
+    if (rect.w == 1) {
+        sol_draw_vline(surf, rect.x, rect.y, rect.h, color);
+        return;
+    }
+
+    sol_draw_hline(surf, rect.x, rect.y, rect.w, color);
+    sol_draw_hline(surf, rect.x, rect.y + rect.h - 1, rect.w, color);
+    if (rect.h > 2) {
+        sol_draw_vline(surf, rect.x, rect.y + 1, rect.h - 2, color);
+        sol_draw_vline(surf, rect.x + rect.w - 1, rect.y + 1, rect.h - 2, color);
+    }
+}
+
+void sol_draw_rect_thick(sol_surface_t *surf, sol_rect_t rect, int32_t thickness,
+                         sol_color_t color) {
+    int32_t t = thickness;
+    sol_rect_t top_r;
+    sol_rect_t bot_r;
+    sol_rect_t left_r;
+    sol_rect_t right_r;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0 || t <= 0) {
+        return;
+    }
+    if (t * 2 >= rect.w || t * 2 >= rect.h) {
+        sol_fill_rect(surf, rect, color);
+        return;
+    }
+
+    top_r = SOL_RECT(rect.x, rect.y, rect.w, t);
+    bot_r = SOL_RECT(rect.x, rect.y + rect.h - t, rect.w, t);
+    left_r = SOL_RECT(rect.x, rect.y + t, t, rect.h - 2 * t);
+    right_r = SOL_RECT(rect.x + rect.w - t, rect.y + t, t, rect.h - 2 * t);
+
+    sol_fill_rect(surf, top_r, color);
+    sol_fill_rect(surf, bot_r, color);
+    sol_fill_rect(surf, left_r, color);
+    sol_fill_rect(surf, right_r, color);
+}
+
+void sol_fill_rect_gradient_v(sol_surface_t *surf, sol_rect_t rect, sol_color_t top,
+                              sol_color_t bottom) {
+    sol_rect_t r;
+    int32_t row;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    if (rect.h == 1) {
+        sol__draw_hline_clipped(surf, r.x, r.x + r.w - 1, r.y, top);
+        return;
+    }
+
+    for (row = r.y; row < r.y + r.h; ++row) {
+        uint8_t t = (uint8_t)(((int64_t)(row - rect.y) * 255) / (rect.h - 1));
+        sol_color_t c = sol_color_lerp(top, bottom, t);
+        sol__draw_hline_clipped(surf, r.x, r.x + r.w - 1, row, c);
+    }
+}
+
+void sol_fill_rect_gradient_h(sol_surface_t *surf, sol_rect_t rect, sol_color_t left,
+                              sol_color_t right) {
+    sol_rect_t r;
+    int32_t col;
+    int32_t row;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    if (rect.w == 1) {
+        sol_fill_rect(surf, r, left);
+        return;
+    }
+
+    for (col = r.x; col < r.x + r.w; ++col) {
+        uint8_t t = (uint8_t)(((int64_t)(col - rect.x) * 255) / (rect.w - 1));
+        sol_color_t c = sol_color_lerp(left, right, t);
+        uint32_t sa = SOL_COLOR_A(c);
+
+        if (sa == 0u) {
+            continue;
+        }
+        if (sa == 255u) {
+            for (row = r.y; row < r.y + r.h; ++row) {
+                surf->pixels[(size_t)row * (size_t)surf->stride + (size_t)col] = c;
+            }
+        } else {
+            for (row = r.y; row < r.y + r.h; ++row) {
+                size_t idx = (size_t)row * (size_t)surf->stride + (size_t)col;
+                surf->pixels[idx] = sol__blend_argb_fast(surf->pixels[idx], c);
+            }
+        }
+    }
+}
+
+void sol_fill_circle(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                     sol_color_t color) {
+    int32_t y_min;
+    int32_t y_max;
+    int32_t y;
+    uint64_t r2;
+
+    if (surf == NULL || surf->pixels == NULL || radius < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+    if (radius == 0) {
+        sol__draw_plot(surf, cx, cy, color);
+        return;
+    }
+
+    y_min = (int32_t)SOL_MAX((int64_t)cy - (int64_t)radius, (int64_t)surf->clip.y);
+    y_max = (int32_t)SOL_MIN((int64_t)cy + (int64_t)radius,
+                             (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+    r2 = (uint64_t)radius * (uint64_t)radius;
+
+    /* Per-scanline exact chord guarantees zero overdraw for translucent colors */
+    for (y = y_min; y <= y_max; ++y) {
+        int64_t dy = (int64_t)y - (int64_t)cy;
+        uint64_t dy2 = (uint64_t)(dy * dy);
+        int32_t dx = (int32_t)sol__isqrt64(r2 - dy2);
+        sol__draw_hline_span(surf, cx - dx, cx + dx, y, color);
+    }
+}
+
+void sol_draw_circle(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                     sol_color_t color) {
+    int32_t x;
+    int32_t y;
+    int32_t err;
+
+    if (surf == NULL || surf->pixels == NULL || radius < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (radius == 0) {
+        sol__draw_plot(surf, cx, cy, color);
+        return;
+    }
+
+    x = 0;
+    y = radius;
+    err = 1 - radius;
+
+    /* Cardinal points (plotted once each) */
+    sol__draw_plot(surf, cx, cy - radius, color);
+    sol__draw_plot(surf, cx, cy + radius, color);
+    sol__draw_plot(surf, cx - radius, cy, color);
+    sol__draw_plot(surf, cx + radius, cy, color);
+
+    while (x < y) {
+        if (err < 0) {
+            err += 2 * x + 3;
+        } else {
+            err += 2 * (x - y) + 5;
+            y--;
+        }
+        x++;
+
+        if (x > y) {
+            break;
+        }
+
+        if (x == y) {
+            /* 4 diagonal points (plotted once each) */
+            sol__draw_plot(surf, cx + x, cy + y, color);
+            sol__draw_plot(surf, cx - x, cy + y, color);
+            sol__draw_plot(surf, cx + x, cy - y, color);
+            sol__draw_plot(surf, cx - x, cy - y, color);
+        } else {
+            /* 8 distinct octant points */
+            sol__draw_plot(surf, cx + x, cy + y, color);
+            sol__draw_plot(surf, cx - x, cy + y, color);
+            sol__draw_plot(surf, cx + x, cy - y, color);
+            sol__draw_plot(surf, cx - x, cy - y, color);
+            sol__draw_plot(surf, cx + y, cy + x, color);
+            sol__draw_plot(surf, cx - y, cy + x, color);
+            sol__draw_plot(surf, cx + y, cy - x, color);
+            sol__draw_plot(surf, cx - y, cy - x, color);
+        }
+    }
+}
+
+void sol_fill_ellipse(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t rx, int32_t ry,
+                      sol_color_t color) {
+    int64_t rx2;
+    int64_t ry2;
+    int64_t two_rx2;
+    int64_t two_ry2;
+    int64_t x;
+    int64_t y;
+    int64_t px;
+    int64_t py;
+    int64_t p;
+
+    if (surf == NULL || surf->pixels == NULL || rx < 0 || ry < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (rx == 0) {
+        sol_draw_vline(surf, cx, cy - ry, 2 * ry + 1, color);
+        return;
+    }
+    if (ry == 0) {
+        sol_draw_hline(surf, cx - rx, cy, 2 * rx + 1, color);
+        return;
+    }
+    if (rx == ry) {
+        sol_fill_circle(surf, cx, cy, rx, color);
+        return;
+    }
+
+    rx2 = (int64_t)rx * (int64_t)rx;
+    ry2 = (int64_t)ry * (int64_t)ry;
+    two_rx2 = 2 * rx2;
+    two_ry2 = 2 * ry2;
+
+    x = 0;
+    y = ry;
+    px = 0;
+    py = two_rx2 * y;
+
+    /* Region 1: emit scanline right before y decrements (zero overdraw) */
+    p = ry2 - (rx2 * ry) + (rx2 / 4);
+    while (px < py) {
+        x++;
+        px += two_ry2;
+        if (p < 0) {
+            p += ry2 + px;
+        } else {
+            sol__draw_hline_span(surf, (int32_t)(cx - (x - 1)), (int32_t)(cx + (x - 1)),
+                                 (int32_t)(cy + y), color);
+            sol__draw_hline_span(surf, (int32_t)(cx - (x - 1)), (int32_t)(cx + (x - 1)),
+                                 (int32_t)(cy - y), color);
+            y--;
+            py -= two_rx2;
+            p += ry2 + px - py;
+        }
+    }
+
+    /* Region 2: one scanline per y step down to y = 0 */
+    p = ry2 * x * x + ry2 * x + (ry2 / 4) + rx2 * (y - 1) * (y - 1) - rx2 * ry2;
+    while (y >= 0) {
+        if (y == 0) {
+            sol__draw_hline_span(surf, (int32_t)(cx - rx), (int32_t)(cx + rx), cy, color);
+            break;
+        }
+
+        if (p > 0) {
+            sol__draw_hline_span(surf, (int32_t)(cx - x), (int32_t)(cx + x), (int32_t)(cy + y),
+                                 color);
+            sol__draw_hline_span(surf, (int32_t)(cx - x), (int32_t)(cx + x), (int32_t)(cy - y),
+                                 color);
+            y--;
+            py -= two_rx2;
+            p += rx2 - py;
+        } else {
+            x++;
+            px += two_ry2;
+            sol__draw_hline_span(surf, (int32_t)(cx - (x - 1)), (int32_t)(cx + (x - 1)),
+                                 (int32_t)(cy + y), color);
+            sol__draw_hline_span(surf, (int32_t)(cx - (x - 1)), (int32_t)(cx + (x - 1)),
+                                 (int32_t)(cy - y), color);
+            y--;
+            py -= two_rx2;
+            p += rx2 - py + px;
+        }
+    }
+}
+
+void sol_draw_ellipse(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t rx, int32_t ry,
+                      sol_color_t color) {
+    int64_t rx2;
+    int64_t ry2;
+    int64_t two_rx2;
+    int64_t two_ry2;
+    int64_t x;
+    int64_t y;
+    int64_t px;
+    int64_t py;
+    int64_t p;
+
+    if (surf == NULL || surf->pixels == NULL || rx < 0 || ry < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (rx == 0) {
+        sol_draw_vline(surf, cx, cy - ry, 2 * ry + 1, color);
+        return;
+    }
+    if (ry == 0) {
+        sol_draw_hline(surf, cx - rx, cy, 2 * rx + 1, color);
+        return;
+    }
+    if (rx == ry) {
+        sol_draw_circle(surf, cx, cy, rx, color);
+        return;
+    }
+
+    rx2 = (int64_t)rx * (int64_t)rx;
+    ry2 = (int64_t)ry * (int64_t)ry;
+    two_rx2 = 2 * rx2;
+    two_ry2 = 2 * ry2;
+
+    x = 0;
+    y = ry;
+    px = 0;
+    py = two_rx2 * y;
+
+    /* Region 1 */
+    p = ry2 - (rx2 * ry) + (rx2 / 4);
+    while (px < py) {
+        if (x == 0) {
+            sol__draw_plot(surf, cx, (int32_t)(cy + y), color);
+            sol__draw_plot(surf, cx, (int32_t)(cy - y), color);
+        } else {
+            sol__draw_plot(surf, (int32_t)(cx + x), (int32_t)(cy + y), color);
+            sol__draw_plot(surf, (int32_t)(cx - x), (int32_t)(cy + y), color);
+            sol__draw_plot(surf, (int32_t)(cx + x), (int32_t)(cy - y), color);
+            sol__draw_plot(surf, (int32_t)(cx - x), (int32_t)(cy - y), color);
+        }
+
+        x++;
+        px += two_ry2;
+        if (p < 0) {
+            p += ry2 + px;
+        } else {
+            y--;
+            py -= two_rx2;
+            p += ry2 + px - py;
+        }
+    }
+
+    /* Region 2 */
+    p = ry2 * x * x + ry2 * x + (ry2 / 4) + rx2 * (y - 1) * (y - 1) - rx2 * ry2;
+    while (y >= 0) {
+        if (y == 0) {
+            sol__draw_plot(surf, (int32_t)(cx + x), cy, color);
+            sol__draw_plot(surf, (int32_t)(cx - x), cy, color);
+        } else {
+            sol__draw_plot(surf, (int32_t)(cx + x), (int32_t)(cy + y), color);
+            sol__draw_plot(surf, (int32_t)(cx - x), (int32_t)(cy + y), color);
+            sol__draw_plot(surf, (int32_t)(cx + x), (int32_t)(cy - y), color);
+            sol__draw_plot(surf, (int32_t)(cx - x), (int32_t)(cy - y), color);
+        }
+
+        y--;
+        py -= two_rx2;
+        if (p > 0) {
+            p += rx2 - py;
+        } else {
+            x++;
+            px += two_ry2;
+            p += rx2 - py + px;
+        }
+    }
+}
+
+void sol_fill_rounded_rect(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                           sol_color_t color) {
+    int32_t r;
+    int32_t min_dim;
+    int32_t dy;
+    uint64_t r2;
+    int32_t left_cx;
+    int32_t right_cx;
+    int32_t top_cy;
+    int32_t bot_cy;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    if (radius <= 0) {
+        sol_fill_rect(surf, rect, color);
+        return;
+    }
+
+    min_dim = SOL_MIN(rect.w, rect.h);
+    r = SOL_MIN(radius, min_dim / 2);
+    if (r <= 0) {
+        sol_fill_rect(surf, rect, color);
+        return;
+    }
+
+    /* Center flat body (non-overlapping with corner arcs) */
+    if (rect.h > 2 * r) {
+        sol_fill_rect(surf, SOL_RECT(rect.x, rect.y + r, rect.w, rect.h - 2 * r), color);
+    }
+
+    left_cx = rect.x + r;
+    right_cx = rect.x + rect.w - 1 - r;
+    top_cy = rect.y + r;
+    bot_cy = rect.y + rect.h - 1 - r;
+    r2 = (uint64_t)r * (uint64_t)r;
+
+    /* Top and bottom rounded bands (dy = 1..r away from corner centers) */
+    for (dy = 1; dy <= r; ++dy) {
+        int32_t dx = (int32_t)sol__isqrt64(r2 - (uint64_t)dy * (uint64_t)dy);
+        sol__draw_hline_span(surf, left_cx - dx, right_cx + dx, top_cy - dy, color);
+        sol__draw_hline_span(surf, left_cx - dx, right_cx + dx, bot_cy + dy, color);
+    }
+}
+
+void sol_draw_rounded_rect(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                           sol_color_t color) {
+    int32_t r;
+    int32_t min_dim;
+    int32_t left_cx;
+    int32_t right_cx;
+    int32_t top_cy;
+    int32_t bot_cy;
+    int32_t x;
+    int32_t y;
+    int32_t err;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    if (radius <= 0) {
+        sol_draw_rect(surf, rect, color);
+        return;
+    }
+
+    min_dim = SOL_MIN(rect.w, rect.h);
+    r = SOL_MIN(radius, min_dim / 2);
+    if (r <= 0) {
+        sol_draw_rect(surf, rect, color);
+        return;
+    }
+
+    left_cx = rect.x + r;
+    right_cx = rect.x + rect.w - 1 - r;
+    top_cy = rect.y + r;
+    bot_cy = rect.y + rect.h - 1 - r;
+
+    /* Straight edge segments (between corner tangents) */
+    if (rect.w > 2 * r) {
+        sol_draw_hline(surf, left_cx, rect.y, rect.w - 2 * r, color);
+        sol_draw_hline(surf, left_cx, rect.y + rect.h - 1, rect.w - 2 * r, color);
+    }
+    if (rect.h > 2 * r) {
+        sol_draw_vline(surf, rect.x, top_cy, rect.h - 2 * r, color);
+        sol_draw_vline(surf, rect.x + rect.w - 1, top_cy, rect.h - 2 * r, color);
+    }
+
+    /* Four quarter-circle corner arcs */
+    x = 0;
+    y = r;
+    err = 1 - r;
+
+    while (x < y) {
+        if (err < 0) {
+            err += 2 * x + 3;
+        } else {
+            err += 2 * (x - y) + 5;
+            y--;
+        }
+        x++;
+
+        if (x > y) {
+            break;
+        }
+
+        if (x == y) {
+            sol__draw_plot(surf, left_cx - x, top_cy - y, color);
+            sol__draw_plot(surf, right_cx + x, top_cy - y, color);
+            sol__draw_plot(surf, left_cx - x, bot_cy + y, color);
+            sol__draw_plot(surf, right_cx + x, bot_cy + y, color);
+        } else {
+            /* Top-left */
+            sol__draw_plot(surf, left_cx - x, top_cy - y, color);
+            sol__draw_plot(surf, left_cx - y, top_cy - x, color);
+            /* Top-right */
+            sol__draw_plot(surf, right_cx + x, top_cy - y, color);
+            sol__draw_plot(surf, right_cx + y, top_cy - x, color);
+            /* Bottom-left */
+            sol__draw_plot(surf, left_cx - x, bot_cy + y, color);
+            sol__draw_plot(surf, left_cx - y, bot_cy + x, color);
+            /* Bottom-right */
+            sol__draw_plot(surf, right_cx + x, bot_cy + y, color);
+            sol__draw_plot(surf, right_cx + y, bot_cy + x, color);
+        }
+    }
+}
+
+void sol_draw_triangle(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                       int32_t x2, int32_t y2, sol_color_t color) {
+    sol_draw_line(surf, x0, y0, x1, y1, color);
+    sol_draw_line(surf, x1, y1, x2, y2, color);
+    sol_draw_line(surf, x2, y2, x0, y0, color);
+}
+
+SOL_PRIVATE void sol__swap_i32(int32_t *a, int32_t *b) {
+    int32_t tmp = *a;
+    *a = *b;
+    *b = tmp;
+}
+
+void sol_fill_triangle(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                       int32_t x2, int32_t y2, sol_color_t color) {
+    int32_t y;
+
+    if (surf == NULL || surf->pixels == NULL || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+
+    /* Sort vertices ascending by Y: y0 <= y1 <= y2 */
+    if (y0 > y1) {
+        sol__swap_i32(&y0, &y1);
+        sol__swap_i32(&x0, &x1);
+    }
+    if (y1 > y2) {
+        sol__swap_i32(&y1, &y2);
+        sol__swap_i32(&x1, &x2);
+    }
+    if (y0 > y1) {
+        sol__swap_i32(&y0, &y1);
+        sol__swap_i32(&x0, &x1);
+    }
+
+    if (y0 == y2) {
+        int32_t min_x = SOL_MIN(x0, SOL_MIN(x1, x2));
+        int32_t max_x = SOL_MAX(x0, SOL_MAX(x1, x2));
+        sol__draw_hline_span(surf, min_x, max_x, y0, color);
+        return;
+    }
+
+    /* Upper half: y0 .. (y1 - 1), or y0 .. y1 if flat-bottom (y1 == y2) */
+    if (y1 > y0) {
+        int64_t total_h = (int64_t)y2 - (int64_t)y0;
+        int64_t seg_h = (int64_t)y1 - (int64_t)y0;
+        int32_t last_upper = (y1 == y2) ? y1 : (y1 - 1);
+
+        for (y = y0; y <= last_upper; ++y) {
+            int64_t dy = (int64_t)y - (int64_t)y0;
+            int32_t ax = (int32_t)((int64_t)x0 + ((int64_t)(x2 - x0) * dy) / total_h);
+            int32_t bx = (int32_t)((int64_t)x0 + ((int64_t)(x1 - x0) * dy) / seg_h);
+            sol__draw_hline_span(surf, ax, bx, y, color);
+        }
+    }
+
+    /* Lower half: y1 .. y2 */
+    if (y2 > y1) {
+        int64_t total_h = (int64_t)y2 - (int64_t)y0;
+        int64_t seg_h = (int64_t)y2 - (int64_t)y1;
+
+        for (y = y1; y <= y2; ++y) {
+            int64_t dy_total = (int64_t)y - (int64_t)y0;
+            int64_t dy_seg = (int64_t)y - (int64_t)y1;
+            int32_t ax = (int32_t)((int64_t)x0 + ((int64_t)(x2 - x0) * dy_total) / total_h);
+            int32_t bx = (int32_t)((int64_t)x1 + ((int64_t)(x2 - x1) * dy_seg) / seg_h);
+            sol__draw_hline_span(surf, ax, bx, y, color);
+        }
+    }
+}
+
+SOL_PRIVATE int32_t sol__atan2_deg(int64_t dy, int64_t dx) {
+    uint64_t ax = (uint64_t)(dx < 0 ? -dx : dx);
+    uint64_t ay = (uint64_t)(dy < 0 ? -dy : dy);
+    int32_t base_deg;
+
+    if (ax == 0u && ay == 0u) {
+        return 0;
+    }
+
+    if (ax >= ay) {
+        uint64_t t = (ay * 1024u) / ax;
+        base_deg = (int32_t)((45u * t) / 1024u + (t * (1024u - t) * 16u) / (1024u * 1024u));
+    } else {
+        uint64_t t = (ax * 1024u) / ay;
+        base_deg = 90 - (int32_t)((45u * t) / 1024u + (t * (1024u - t) * 16u) / (1024u * 1024u));
+    }
+
+    if (dx >= 0 && dy >= 0) {
+        return base_deg;
+    }
+    if (dx < 0 && dy >= 0) {
+        return 180 - base_deg;
+    }
+    if (dx < 0 && dy < 0) {
+        return 180 + base_deg;
+    }
+    return (base_deg == 0) ? 0 : (360 - base_deg);
+}
+
+SOL_PRIVATE bool sol__angle_in_range(int32_t deg, int32_t start_deg, int32_t span_deg) {
+    int32_t rel = (deg - start_deg) % 360;
+    if (rel < 0) {
+        rel += 360;
+    }
+    return rel <= span_deg;
+}
+
+SOL_PRIVATE void sol__normalize_corners(sol_corner_radii_t *cr, int32_t w, int32_t h) {
+    if (cr->tl < 0) {
+        cr->tl = 0;
+    }
+    if (cr->tr < 0) {
+        cr->tr = 0;
+    }
+    if (cr->br < 0) {
+        cr->br = 0;
+    }
+    if (cr->bl < 0) {
+        cr->bl = 0;
+    }
+
+    if (cr->tl + cr->tr > w) {
+        int32_t s = cr->tl + cr->tr;
+        cr->tl = (int32_t)(((int64_t)cr->tl * w) / s);
+        cr->tr = w - cr->tl;
+    }
+    if (cr->bl + cr->br > w) {
+        int32_t s = cr->bl + cr->br;
+        cr->bl = (int32_t)(((int64_t)cr->bl * w) / s);
+        cr->br = w - cr->bl;
+    }
+    if (cr->tl + cr->bl > h) {
+        int32_t s = cr->tl + cr->bl;
+        cr->tl = (int32_t)(((int64_t)cr->tl * h) / s);
+        cr->bl = h - cr->tl;
+    }
+    if (cr->tr + cr->br > h) {
+        int32_t s = cr->tr + cr->br;
+        cr->tr = (int32_t)(((int64_t)cr->tr * h) / s);
+        cr->br = h - cr->tr;
+    }
+}
+
+void sol_fill_rounded_rect_ex(sol_surface_t *surf, sol_rect_t rect, sol_corner_radii_t radii,
+                              sol_color_t color) {
+    sol_rect_t r;
+    int32_t row;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    sol__normalize_corners(&radii, rect.w, rect.h);
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    for (row = r.y; row < r.y + r.h; ++row) {
+        int32_t local_y = row - rect.y;
+        int32_t left_inset = 0;
+        int32_t right_inset = 0;
+
+        if (radii.tl > 0 && local_y < radii.tl) {
+            int64_t dy = (int64_t)radii.tl - (int64_t)local_y;
+            int32_t dx = (int32_t)sol__isqrt64((uint64_t)radii.tl * (uint64_t)radii.tl -
+                                               (uint64_t)(dy * dy));
+            left_inset = radii.tl - dx;
+        } else if (radii.bl > 0 && local_y >= rect.h - radii.bl) {
+            int64_t dy = (int64_t)local_y - (int64_t)(rect.h - 1 - radii.bl);
+            int32_t dx = (int32_t)sol__isqrt64((uint64_t)radii.bl * (uint64_t)radii.bl -
+                                               (uint64_t)(dy * dy));
+            left_inset = radii.bl - dx;
+        }
+
+        if (radii.tr > 0 && local_y < radii.tr) {
+            int64_t dy = (int64_t)radii.tr - (int64_t)local_y;
+            int32_t dx = (int32_t)sol__isqrt64((uint64_t)radii.tr * (uint64_t)radii.tr -
+                                               (uint64_t)(dy * dy));
+            right_inset = radii.tr - dx;
+        } else if (radii.br > 0 && local_y >= rect.h - radii.br) {
+            int64_t dy = (int64_t)local_y - (int64_t)(rect.h - 1 - radii.br);
+            int32_t dx = (int32_t)sol__isqrt64((uint64_t)radii.br * (uint64_t)radii.br -
+                                               (uint64_t)(dy * dy));
+            right_inset = radii.br - dx;
+        }
+
+        {
+            int32_t x0 = (int32_t)SOL_MAX((int64_t)rect.x + left_inset, (int64_t)r.x);
+            int32_t x1 = (int32_t)SOL_MIN((int64_t)rect.x + rect.w - 1 - right_inset,
+                                          (int64_t)r.x + r.w - 1);
+            if (x0 <= x1) {
+                sol__draw_hline_clipped(surf, x0, x1, row, color);
+            }
+        }
+    }
+}
+
+void sol_draw_line_dashed(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                          int32_t dash_len, int32_t gap_len, sol_color_t color) {
+    int64_t dx;
+    int64_t dy;
+    int32_t sx;
+    int32_t sy;
+    int64_t err;
+    int32_t period;
+    int32_t step = 0;
+
+    if (surf == NULL || surf->pixels == NULL || dash_len <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (gap_len <= 0) {
+        sol_draw_line(surf, x0, y0, x1, y1, color);
+        return;
+    }
+
+    dx = (int64_t)x1 - (int64_t)x0;
+    dy = (int64_t)y1 - (int64_t)y0;
+    if (dx < 0) {
+        dx = -dx;
+    }
+    if (dy < 0) {
+        dy = -dy;
+    }
+    /* Guard extreme unclipped dashed spans */
+    if (dx > 65536 || dy > 65536) {
+        sol_draw_line(surf, x0, y0, x1, y1, color);
+        return;
+    }
+
+    sx = x0 < x1 ? 1 : -1;
+    sy = y0 < y1 ? 1 : -1;
+    err = dx - dy;
+    period = dash_len + gap_len;
+
+    for (;;) {
+        if ((step % period) < dash_len) {
+            sol__draw_plot(surf, x0, y0, color);
+        }
+        if (x0 == x1 && y0 == y1) {
+            break;
+        }
+        {
+            int64_t e2 = 2 * err;
+            if (e2 > -dy) {
+                err -= dy;
+                x0 += sx;
+            }
+            if (e2 < dx) {
+                err += dx;
+                y0 += sy;
+            }
+        }
+        step++;
+    }
+}
+
+void sol_draw_arc(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius, int32_t start_deg,
+                  int32_t end_deg, sol_color_t color) {
+    int32_t span;
+    int32_t s_norm;
+    int32_t x;
+    int32_t y;
+    int32_t err;
+
+    if (surf == NULL || surf->pixels == NULL || radius < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    span = end_deg - start_deg;
+    if (span <= 0) {
+        return;
+    }
+    if (span >= 360) {
+        sol_draw_circle(surf, cx, cy, radius, color);
+        return;
+    }
+
+    s_norm = start_deg % 360;
+    if (s_norm < 0) {
+        s_norm += 360;
+    }
+
+    if (radius == 0) {
+        sol__draw_plot(surf, cx, cy, color);
+        return;
+    }
+
+    x = 0;
+    y = radius;
+    err = 1 - radius;
+
+    {
+        const int32_t pts[4][2] = {{0, -radius}, {0, radius}, {-radius, 0}, {radius, 0}};
+        int i;
+        for (i = 0; i < 4; ++i) {
+            if (sol__angle_in_range(sol__atan2_deg(pts[i][1], pts[i][0]), s_norm, span)) {
+                sol__draw_plot(surf, cx + pts[i][0], cy + pts[i][1], color);
+            }
+        }
+    }
+
+    while (x < y) {
+        if (err < 0) {
+            err += 2 * x + 3;
+        } else {
+            err += 2 * (x - y) + 5;
+            y--;
+        }
+        x++;
+        if (x > y) {
+            break;
+        }
+
+        {
+            const int32_t oct[8][2] = {{x, y}, {-x, y}, {x, -y}, {-x, -y},
+                                       {y, x}, {-y, x}, {y, -x}, {-y, -x}};
+            int count = (x == y) ? 4 : 8;
+            int i;
+            for (i = 0; i < count; ++i) {
+                if (sol__angle_in_range(sol__atan2_deg(oct[i][1], oct[i][0]), s_norm, span)) {
+                    sol__draw_plot(surf, cx + oct[i][0], cy + oct[i][1], color);
+                }
+            }
+        }
+    }
+}
+
+void sol_fill_pie(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius, int32_t start_deg,
+                  int32_t end_deg, sol_color_t color) {
+    int32_t span;
+    int32_t s_norm;
+    int32_t y_min;
+    int32_t y_max;
+    int32_t y;
+    uint64_t r2;
+
+    if (surf == NULL || surf->pixels == NULL || radius < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    span = end_deg - start_deg;
+    if (span <= 0) {
+        return;
+    }
+    if (span >= 360) {
+        sol_fill_circle(surf, cx, cy, radius, color);
+        return;
+    }
+
+    s_norm = start_deg % 360;
+    if (s_norm < 0) {
+        s_norm += 360;
+    }
+
+    y_min = (int32_t)SOL_MAX((int64_t)cy - (int64_t)radius, (int64_t)surf->clip.y);
+    y_max = (int32_t)SOL_MIN((int64_t)cy + (int64_t)radius,
+                             (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+    r2 = (uint64_t)radius * (uint64_t)radius;
+
+    for (y = y_min; y <= y_max; ++y) {
+        int64_t dy = (int64_t)y - (int64_t)cy;
+        int32_t dx_max = (int32_t)sol__isqrt64(r2 - (uint64_t)(dy * dy));
+        int32_t x_min = (int32_t)SOL_MAX((int64_t)cx - dx_max, (int64_t)surf->clip.x);
+        int32_t x_max = (int32_t)SOL_MIN((int64_t)cx + dx_max,
+                                         (int64_t)surf->clip.x + (int64_t)surf->clip.w - 1);
+        int32_t x;
+
+        for (x = x_min; x <= x_max; ++x) {
+            if (sol__angle_in_range(sol__atan2_deg(dy, (int64_t)x - (int64_t)cx), s_norm, span)) {
+                size_t idx = (size_t)y * (size_t)surf->stride + (size_t)x;
+                surf->pixels[idx] = sol__blend_argb_fast(surf->pixels[idx], color);
+            }
+        }
+    }
+}
+
+void sol_fill_ring(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t inner_radius,
+                   int32_t outer_radius, sol_color_t color) {
+    int32_t y_min;
+    int32_t y_max;
+    int32_t y;
+    uint64_t ro2;
+    uint64_t ri2;
+
+    if (surf == NULL || surf->pixels == NULL || outer_radius < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (inner_radius <= 0) {
+        sol_fill_circle(surf, cx, cy, outer_radius, color);
+        return;
+    }
+    if (inner_radius >= outer_radius) {
+        return;
+    }
+
+    y_min = (int32_t)SOL_MAX((int64_t)cy - (int64_t)outer_radius, (int64_t)surf->clip.y);
+    y_max = (int32_t)SOL_MIN((int64_t)cy + (int64_t)outer_radius,
+                             (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+    ro2 = (uint64_t)outer_radius * (uint64_t)outer_radius;
+    ri2 = (uint64_t)inner_radius * (uint64_t)inner_radius;
+
+    for (y = y_min; y <= y_max; ++y) {
+        int64_t dy = (int64_t)y - (int64_t)cy;
+        uint64_t dy2 = (uint64_t)(dy * dy);
+        int32_t dx_out = (int32_t)sol__isqrt64(ro2 - dy2);
+
+        if (dy2 >= ri2) {
+            sol__draw_hline_span(surf, cx - dx_out, cx + dx_out, y, color);
+        } else {
+            int32_t dx_in = (int32_t)sol__isqrt64(ri2 - dy2);
+            if (dx_out > dx_in) {
+                sol__draw_hline_span(surf, cx - dx_out, cx - dx_in - 1, y, color);
+                sol__draw_hline_span(surf, cx + dx_in + 1, cx + dx_out, y, color);
+            }
+        }
+    }
+}
+/* === END sol_draw.c === */
+
+/* === BEGIN sol_alloc.c === */
+
+void *sol__memcpy(void *dst, const void *src, size_t n) {
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+    size_t i;
+
+    if (d == NULL || s == NULL || n == 0u) {
+        return dst;
+    }
+
+    for (i = 0; i < n; ++i) {
+        d[i] = s[i];
+    }
+    return dst;
+}
+
+void *sol__memset(void *dst, int val, size_t n) {
+    uint8_t *d = (uint8_t *)dst;
+    uint8_t byte = (uint8_t)val;
+    size_t i;
+
+    if (d == NULL || n == 0u) {
+        return dst;
+    }
+
+    for (i = 0; i < n; ++i) {
+        d[i] = byte;
+    }
+    return dst;
+}
+
+void *sol__memmove(void *dst, const void *src, size_t n) {
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+    size_t i;
+
+    if (d == NULL || s == NULL || n == 0u || d == s) {
+        return dst;
+    }
+
+    if ((uintptr_t)d < (uintptr_t)s) {
+        for (i = 0; i < n; ++i) {
+            d[i] = s[i];
+        }
+    } else {
+        for (i = n; i > 0u; --i) {
+            d[i - 1u] = s[i - 1u];
+        }
+    }
+    return dst;
+}
+
+int sol__memcmp(const void *a, const void *b, size_t n) {
+    const uint8_t *pa = (const uint8_t *)a;
+    const uint8_t *pb = (const uint8_t *)b;
+    size_t i;
+
+    if (n == 0u || pa == pb) {
+        return 0;
+    }
+    if (pa == NULL) {
+        return -1;
+    }
+    if (pb == NULL) {
+        return 1;
+    }
+
+    for (i = 0; i < n; ++i) {
+        if (pa[i] != pb[i]) {
+            return (pa[i] < pb[i]) ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+sol_status_t sol_arena_init(sol_arena_t *arena, void *buffer, size_t capacity) {
+    if (arena == NULL || buffer == NULL || capacity == 0u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    arena->base = (uint8_t *)buffer;
+    arena->capacity = capacity;
+    arena->offset = 0u;
+    return SOL_OK;
+}
+
+void *sol_arena_alloc_aligned(sol_arena_t *arena, size_t size, size_t align) {
+    uintptr_t curr_addr;
+    uintptr_t aligned_addr;
+    size_t padding;
+    size_t needed;
+
+    if (arena == NULL || arena->base == NULL || size == 0u) {
+        return NULL;
+    }
+    if (align == 0u || (align & (align - 1u)) != 0u) {
+        return NULL;
+    }
+
+    curr_addr = (uintptr_t)arena->base + (uintptr_t)arena->offset;
+    aligned_addr = (curr_addr + (uintptr_t)(align - 1u)) & ~((uintptr_t)(align - 1u));
+    padding = (size_t)(aligned_addr - curr_addr);
+
+    if (padding > arena->capacity - arena->offset) {
+        return NULL;
+    }
+    if (size > arena->capacity - arena->offset - padding) {
+        return NULL;
+    }
+
+    needed = padding + size;
+    arena->offset += needed;
+    return (void *)aligned_addr;
+}
+
+void *sol_arena_alloc(sol_arena_t *arena, size_t size) {
+    return sol_arena_alloc_aligned(arena, size, 8u);
+}
+
+void *sol_arena_calloc(sol_arena_t *arena, size_t count, size_t size) {
+    size_t total;
+    void *ptr;
+
+    if (count == 0u || size == 0u) {
+        return NULL;
+    }
+    if (sol__mul_overflow_sz(count, size, &total)) {
+        return NULL;
+    }
+
+    ptr = sol_arena_alloc(arena, total);
+    if (ptr != NULL) {
+        SOL_MEMSET(ptr, 0, total);
+    }
+    return ptr;
+}
+
+void sol_arena_reset(sol_arena_t *arena) {
+    if (arena == NULL) {
+        return;
+    }
+    arena->offset = 0u;
+}
+
+size_t sol_arena_remaining(const sol_arena_t *arena) {
+    if (arena == NULL || arena->offset >= arena->capacity) {
+        return 0u;
+    }
+    return arena->capacity - arena->offset;
+}
+
+size_t sol_arena_mark(const sol_arena_t *arena) {
+    if (arena == NULL) {
+        return 0u;
+    }
+    return arena->offset;
+}
+
+void sol_arena_rewind(sol_arena_t *arena, size_t mark) {
+    if (arena == NULL) {
+        return;
+    }
+    if (mark < arena->offset) {
+        arena->offset = mark;
+    }
+}
+/* === END sol_alloc.c === */
+
+/* === BEGIN sol_format.c === */
+
+/* 8x8 ordered Bayer matrix (values 0..63) for low-bit-depth dithering */
+static const uint8_t k_bayer8x8[8][8] = {
+    {0, 32, 8, 40, 2, 34, 10, 42},  {48, 16, 56, 24, 50, 18, 58, 26},
+    {12, 44, 4, 36, 14, 46, 6, 38}, {60, 28, 52, 20, 62, 30, 54, 22},
+    {3, 35, 11, 43, 1, 33, 9, 41},  {51, 19, 59, 27, 49, 17, 57, 25},
+    {15, 47, 7, 39, 13, 45, 5, 37}, {63, 31, 55, 23, 61, 29, 53, 21}};
+
+static inline uint32_t sol__clamp_u8(uint32_t v) {
+    return (v > 255u) ? 255u : v;
+}
+
+static inline uint16_t sol__pack_rgb565(uint32_t r, uint32_t g, uint32_t b) {
+    return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+
+int32_t sol_format_bpp(sol_pixel_format_t fmt) {
+    switch (fmt) {
+    case SOL_FMT_ARGB8888:
+    case SOL_FMT_XRGB8888:
+    case SOL_FMT_RGBA8888:
+    case SOL_FMT_BGRA8888:
+    case SOL_FMT_ABGR8888:
+        return 4;
+    case SOL_FMT_RGB888:
+    case SOL_FMT_BGR888:
+        return 3;
+    case SOL_FMT_RGB565:
+    case SOL_FMT_BGR565:
+        return 2;
+    case SOL_FMT_A8:
+    case SOL_FMT_GRAY8:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+sol_status_t sol_convert_row(void *dst, sol_pixel_format_t dst_fmt, const uint32_t *src_argb,
+                             int32_t width) {
+    int32_t i;
+
+    if (dst == NULL || src_argb == NULL || width <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (sol__simd_convert_row((uint32_t *)dst, dst_fmt, src_argb, width)) {
+        return SOL_OK;
+    }
+
+    switch (dst_fmt) {
+    case SOL_FMT_ARGB8888:
+        SOL_MEMCPY(dst, src_argb, (size_t)width * sizeof(uint32_t));
+        return SOL_OK;
+
+    case SOL_FMT_XRGB8888: {
+        uint32_t *d = (uint32_t *)dst;
+        for (i = 0; i < width; ++i) {
+            d[i] = 0xFF000000u | (src_argb[i] & 0x00FFFFFFu);
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_RGBA8888: {
+        uint32_t *d = (uint32_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            d[i] = ((c & 0x00FFFFFFu) << 8) | ((c >> 24) & 0xFFu);
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_BGRA8888: {
+        uint32_t *d = (uint32_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            uint32_t a = SOL_COLOR_A(c);
+            uint32_t r = SOL_COLOR_R(c);
+            uint32_t g = SOL_COLOR_G(c);
+            uint32_t b = SOL_COLOR_B(c);
+            d[i] = (b << 24) | (g << 16) | (r << 8) | a;
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_ABGR8888: {
+        uint32_t *d = (uint32_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            uint32_t a = SOL_COLOR_A(c);
+            uint32_t r = SOL_COLOR_R(c);
+            uint32_t g = SOL_COLOR_G(c);
+            uint32_t b = SOL_COLOR_B(c);
+            d[i] = (a << 24) | (b << 16) | (g << 8) | r;
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_RGB888: {
+        uint8_t *d = (uint8_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            d[i * 3 + 0] = SOL_COLOR_R(c);
+            d[i * 3 + 1] = SOL_COLOR_G(c);
+            d[i * 3 + 2] = SOL_COLOR_B(c);
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_BGR888: {
+        uint8_t *d = (uint8_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            d[i * 3 + 0] = SOL_COLOR_B(c);
+            d[i * 3 + 1] = SOL_COLOR_G(c);
+            d[i * 3 + 2] = SOL_COLOR_R(c);
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_RGB565: {
+        uint16_t *d = (uint16_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            d[i] = sol__pack_rgb565(SOL_COLOR_R(c), SOL_COLOR_G(c), SOL_COLOR_B(c));
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_BGR565: {
+        uint16_t *d = (uint16_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            d[i] = sol__pack_rgb565(SOL_COLOR_B(c), SOL_COLOR_G(c), SOL_COLOR_R(c));
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_A8: {
+        uint8_t *d = (uint8_t *)dst;
+        for (i = 0; i < width; ++i) {
+            d[i] = SOL_COLOR_A(src_argb[i]);
+        }
+        return SOL_OK;
+    }
+
+    case SOL_FMT_GRAY8: {
+        uint8_t *d = (uint8_t *)dst;
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            uint32_t lum = 77u * (uint32_t)SOL_COLOR_R(c) + 150u * (uint32_t)SOL_COLOR_G(c) +
+                           29u * (uint32_t)SOL_COLOR_B(c) + 128u;
+            d[i] = (uint8_t)(lum >> 8);
+        }
+        return SOL_OK;
+    }
+
+    default:
+        return SOL_ERR_INVALID_ARG;
+    }
+}
+
+sol_status_t sol_convert_row_dithered(void *dst, sol_pixel_format_t dst_fmt,
+                                      const uint32_t *src_argb, int32_t width, int32_t y) {
+    const uint8_t *row_bayer;
+    uint16_t *d;
+    int32_t i;
+
+    if (dst == NULL || src_argb == NULL || width <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    if (dst_fmt != SOL_FMT_RGB565 && dst_fmt != SOL_FMT_BGR565) {
+        return sol_convert_row(dst, dst_fmt, src_argb, width);
+    }
+
+    row_bayer = k_bayer8x8[(uint32_t)y & 7u];
+    d = (uint16_t *)dst;
+
+    if (dst_fmt == SOL_FMT_RGB565) {
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            uint32_t bayer = row_bayer[(uint32_t)i & 7u];
+            uint32_t d5 = bayer >> 3;
+            uint32_t d6 = bayer >> 4;
+            uint32_t r = sol__clamp_u8((uint32_t)SOL_COLOR_R(c) + d5);
+            uint32_t g = sol__clamp_u8((uint32_t)SOL_COLOR_G(c) + d6);
+            uint32_t b = sol__clamp_u8((uint32_t)SOL_COLOR_B(c) + d5);
+            d[i] = sol__pack_rgb565(r, g, b);
+        }
+    } else {
+        for (i = 0; i < width; ++i) {
+            uint32_t c = src_argb[i];
+            uint32_t bayer = row_bayer[(uint32_t)i & 7u];
+            uint32_t d5 = bayer >> 3;
+            uint32_t d6 = bayer >> 4;
+            uint32_t r = sol__clamp_u8((uint32_t)SOL_COLOR_R(c) + d5);
+            uint32_t g = sol__clamp_u8((uint32_t)SOL_COLOR_G(c) + d6);
+            uint32_t b = sol__clamp_u8((uint32_t)SOL_COLOR_B(c) + d5);
+            d[i] = sol__pack_rgb565(b, g, r);
+        }
+    }
+
+    return SOL_OK;
+}
+
+sol_status_t sol_present_to_buffer(void *dst_pixels, int32_t dst_stride_bytes,
+                                   sol_pixel_format_t dst_fmt, const sol_surface_t *src,
+                                   bool dither) {
+    int32_t bpp;
+    int32_t y;
+    size_t min_stride_bytes;
+    uint8_t *dst_row;
+    const uint32_t *src_row;
+
+    if (dst_pixels == NULL || src == NULL || src->pixels == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (src->width <= 0 || src->height <= 0 || src->stride < src->width) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    bpp = sol_format_bpp(dst_fmt);
+    if (bpp <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    if (sol__mul_overflow_sz((size_t)src->width, (size_t)bpp, &min_stride_bytes) ||
+        dst_stride_bytes <= 0 || (size_t)dst_stride_bytes < min_stride_bytes) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    dst_row = (uint8_t *)dst_pixels;
+    src_row = src->pixels;
+
+    for (y = 0; y < src->height; ++y) {
+        sol_status_t st = dither
+                              ? sol_convert_row_dithered(dst_row, dst_fmt, src_row, src->width, y)
+                              : sol_convert_row(dst_row, dst_fmt, src_row, src->width);
+        if (st != SOL_OK) {
+            return st;
+        }
+        dst_row += (size_t)dst_stride_bytes;
+        src_row += (size_t)src->stride;
+    }
+
+    return SOL_OK;
+}
+/* === END sol_format.c === */
+
+/* === BEGIN sol_aa.c === */
+
+void sol_draw_line_aa(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                      sol_color_t color) {
+    bool steep;
+    int64_t dx;
+    int64_t dy;
+    int64_t grad;
+    int32_t x_start;
+    int32_t x_end;
+    int32_t min_major;
+    int32_t max_major;
+    int64_t intery;
+    int32_t x;
+
+    if (surf == NULL || surf->pixels == NULL || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+    if (x0 == x1) {
+        int32_t top = SOL_MIN(y0, y1);
+        int32_t bot = SOL_MAX(y0, y1);
+        sol_draw_vline(surf, x0, top, bot - top + 1, color);
+        return;
+    }
+    if (y0 == y1) {
+        int32_t left = SOL_MIN(x0, x1);
+        int32_t right = SOL_MAX(x0, x1);
+        sol_draw_hline(surf, left, y0, right - left + 1, color);
+        return;
+    }
+
+    {
+        int64_t adx = (int64_t)x1 - (int64_t)x0;
+        int64_t ady = (int64_t)y1 - (int64_t)y0;
+        if (adx < 0) {
+            adx = -adx;
+        }
+        if (ady < 0) {
+            ady = -ady;
+        }
+        steep = ady > adx;
+    }
+
+    if (steep) {
+        int32_t t0 = x0;
+        int32_t t1 = x1;
+        x0 = y0;
+        y0 = t0;
+        x1 = y1;
+        y1 = t1;
+    }
+    if (x0 > x1) {
+        int32_t tx = x0;
+        int32_t ty = y0;
+        x0 = x1;
+        y0 = y1;
+        x1 = tx;
+        y1 = ty;
+    }
+
+    dx = (int64_t)x1 - (int64_t)x0;
+    dy = (int64_t)y1 - (int64_t)y0;
+    grad = (dy << 16) / dx;
+
+    min_major = steep ? (surf->clip.y - 1) : (surf->clip.x - 1);
+    max_major = steep ? (surf->clip.y + surf->clip.h) : (surf->clip.x + surf->clip.w);
+
+    x_start = (x0 < min_major) ? min_major : x0;
+    x_end = (x1 > max_major) ? max_major : x1;
+    if (x_start > x_end) {
+        return;
+    }
+
+    intery = ((int64_t)y0 << 16) + grad * ((int64_t)x_start - (int64_t)x0);
+
+    for (x = x_start; x <= x_end; ++x) {
+        int64_t floor_y = (intery >= 0) ? (intery >> 16) : -(((-intery) + 0xFFFF) >> 16);
+        uint8_t frac = (uint8_t)(((intery - (floor_y << 16)) >> 8) & 0xFF);
+        int32_t iy = (int32_t)floor_y;
+
+        if (steep) {
+            sol__plot_cov(surf, iy, x, color, (uint8_t)(255u - frac));
+            sol__plot_cov(surf, iy + 1, x, color, frac);
+        } else {
+            sol__plot_cov(surf, x, iy, color, (uint8_t)(255u - frac));
+            sol__plot_cov(surf, x, iy + 1, color, frac);
+        }
+        intery += grad;
+    }
+}
+
+void sol_draw_line_thick_aa(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                            int32_t thickness, sol_line_cap_t cap, sol_color_t color) {
+    int64_t dx;
+    int64_t dy;
+    int64_t len2;
+    int32_t r_fp8;
+    int32_t pad;
+    int32_t min_y;
+    int32_t max_y;
+    int32_t min_x;
+    int32_t max_x;
+
+    if (surf == NULL || surf->pixels == NULL || thickness <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+    if (thickness == 1 && cap == SOL_CAP_BUTT) {
+        sol_draw_line_aa(surf, x0, y0, x1, y1, color);
+        return;
+    }
+
+    r_fp8 = thickness * 128;
+    pad = (thickness * 3) / 4 + 2;
+
+    if (x0 == x1 && y0 == y1) {
+        if (cap == SOL_CAP_ROUND) {
+            sol_fill_circle_aa(surf, x0, y0, thickness / 2, color);
+        } else {
+            sol_fill_rect(surf,
+                          SOL_RECT(x0 - thickness / 2, y0 - thickness / 2, thickness, thickness),
+                          color);
+        }
+        return;
+    }
+
+    dx = (int64_t)x1 - (int64_t)x0;
+    dy = (int64_t)y1 - (int64_t)y0;
+    len2 = dx * dx + dy * dy;
+
+    min_y = (int32_t)SOL_MAX(SOL_MIN((int64_t)y0, (int64_t)y1) - pad, (int64_t)surf->clip.y);
+    max_y = (int32_t)SOL_MIN(SOL_MAX((int64_t)y0, (int64_t)y1) + pad,
+                             (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+    min_x = (int32_t)SOL_MAX(SOL_MIN((int64_t)x0, (int64_t)x1) - pad, (int64_t)surf->clip.x);
+    max_x = (int32_t)SOL_MIN(SOL_MAX((int64_t)x0, (int64_t)x1) + pad,
+                             (int64_t)surf->clip.x + (int64_t)surf->clip.w - 1);
+
+    if (min_y > max_y || min_x > max_x) {
+        return;
+    }
+
+    {
+        uint32_t len_fp8 = sol__isqrt64((uint64_t)len2 << 16);
+        int64_t ady = (dy < 0) ? -dy : dy;
+        int64_t x_span_margin = (ady > 0)
+                                    ? (((int64_t)pad * (int64_t)(len_fp8 >> 8) + ady - 1) / ady) + 2
+                                    : (max_x - min_x + 1);
+        int32_t y;
+
+        for (y = min_y; y <= max_y; ++y) {
+            int32_t row_x0 = min_x;
+            int32_t row_x1 = max_x;
+            int32_t x;
+
+            if (ady > 0 && len2 > 0) {
+                int64_t xc = (int64_t)x0 + (dx * ((int64_t)y - (int64_t)y0)) / dy;
+                row_x0 = (int32_t)SOL_MAX((int64_t)min_x, xc - x_span_margin);
+                row_x1 = (int32_t)SOL_MIN((int64_t)max_x, xc + x_span_margin);
+            }
+
+            for (x = row_x0; x <= row_x1; ++x) {
+                int64_t px = (int64_t)x - (int64_t)x0;
+                int64_t py = (int64_t)y - (int64_t)y0;
+                int64_t dot = px * dx + py * dy;
+                int64_t cross = px * dy - py * dx;
+                int64_t dist_perp_fp8 = ((cross < 0 ? -cross : cross) << 16) / (int64_t)len_fp8;
+                int64_t dist_fp8;
+
+                if (cap == SOL_CAP_ROUND) {
+                    if (dot <= 0) {
+                        dist_fp8 = (int64_t)sol__isqrt64((uint64_t)(px * px + py * py) << 16);
+                    } else if (dot >= len2) {
+                        int64_t qx = (int64_t)x - (int64_t)x1;
+                        int64_t qy = (int64_t)y - (int64_t)y1;
+                        dist_fp8 = (int64_t)sol__isqrt64((uint64_t)(qx * qx + qy * qy) << 16);
+                    } else {
+                        dist_fp8 = dist_perp_fp8;
+                    }
+                } else {
+                    int64_t along_fp8 = (dot << 16) / (int64_t)len_fp8;
+                    int64_t max_along_fp8 = (int64_t)len_fp8;
+                    int64_t ext = (cap == SOL_CAP_SQUARE) ? (int64_t)r_fp8 : 0;
+                    int64_t cap_dist = 0;
+
+                    if (along_fp8 < -ext) {
+                        cap_dist = (-ext) - along_fp8;
+                    } else if (along_fp8 > max_along_fp8 + ext) {
+                        cap_dist = along_fp8 - (max_along_fp8 + ext);
+                    }
+                    dist_fp8 = SOL_MAX(dist_perp_fp8, cap_dist);
+                }
+
+                if (dist_fp8 < (int64_t)r_fp8 + 128) {
+                    int64_t cov = (int64_t)r_fp8 + 128 - dist_fp8;
+                    uint8_t c8 = (cov >= 255) ? 255u : (uint8_t)cov;
+                    sol__plot_cov(surf, x, y, color, c8);
+                }
+            }
+        }
+    }
+}
+
+void sol_fill_circle_aa(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                        sol_color_t color) {
+    int32_t y_min;
+    int32_t y_max;
+    int32_t y;
+    int64_t r_fp8;
+    int64_t r_inner;
+
+    if (surf == NULL || surf->pixels == NULL || radius < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (radius == 0) {
+        sol_blend_pixel(surf, cx, cy, color);
+        return;
+    }
+
+    r_fp8 = (int64_t)radius * 256;
+    r_inner = (radius > 1) ? (radius - 1) : 0;
+
+    y_min = (int32_t)SOL_MAX((int64_t)cy - (int64_t)radius - 1, (int64_t)surf->clip.y);
+    y_max = (int32_t)SOL_MIN((int64_t)cy + (int64_t)radius + 1,
+                             (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+
+    for (y = y_min; y <= y_max; ++y) {
+        int64_t dy = (int64_t)y - (int64_t)cy;
+        uint64_t dy2_fp = (uint64_t)(dy * dy) << 16;
+        int32_t dx_solid = 0;
+
+        if ((uint64_t)(dy * dy) < (uint64_t)(r_inner * r_inner)) {
+            dx_solid = (int32_t)sol__isqrt64((uint64_t)(r_inner * r_inner) - (uint64_t)(dy * dy));
+        }
+
+        if (dx_solid > 0) {
+            sol__hline_solid_clipped(surf, cx - dx_solid + 1, cx + dx_solid - 1, y, color);
+        }
+
+        {
+            int32_t dx_outer = radius + 1;
+            int32_t x_left_start = cx - dx_outer;
+            int32_t x_left_end = (dx_solid > 0) ? (cx - dx_solid) : (cx + dx_outer);
+            int32_t x;
+
+            for (x = x_left_start; x <= x_left_end; ++x) {
+                int64_t dx = (int64_t)x - (int64_t)cx;
+                int64_t dist_fp = (int64_t)sol__isqrt64(((uint64_t)(dx * dx) << 16) + dy2_fp);
+                int64_t cov = r_fp8 + 128 - dist_fp;
+                if (cov > 0) {
+                    sol__plot_cov(surf, x, y, color, (cov >= 255) ? 255u : (uint8_t)cov);
+                }
+            }
+
+            if (dx_solid > 0) {
+                for (x = cx + dx_solid; x <= cx + dx_outer; ++x) {
+                    int64_t dx = (int64_t)x - (int64_t)cx;
+                    int64_t dist_fp = (int64_t)sol__isqrt64(((uint64_t)(dx * dx) << 16) + dy2_fp);
+                    int64_t cov = r_fp8 + 128 - dist_fp;
+                    if (cov > 0) {
+                        sol__plot_cov(surf, x, y, color, (cov >= 255) ? 255u : (uint8_t)cov);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void sol_draw_circle_aa(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t radius,
+                        int32_t thickness, sol_color_t color) {
+    int32_t outer_r;
+    int32_t y_min;
+    int32_t y_max;
+    int32_t y;
+    int64_t r_mid_fp8;
+    int64_t half_t_fp8;
+
+    if (surf == NULL || surf->pixels == NULL || radius <= 0 || thickness <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    half_t_fp8 = (int64_t)thickness * 128;
+    r_mid_fp8 = (int64_t)radius * 256;
+    outer_r = radius + (thickness / 2) + 2;
+
+    y_min = (int32_t)SOL_MAX((int64_t)cy - outer_r, (int64_t)surf->clip.y);
+    y_max =
+        (int32_t)SOL_MIN((int64_t)cy + outer_r, (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+
+    for (y = y_min; y <= y_max; ++y) {
+        int64_t dy = (int64_t)y - (int64_t)cy;
+        uint64_t dy2_fp = (uint64_t)(dy * dy) << 16;
+        int32_t x_min = (int32_t)SOL_MAX((int64_t)cx - outer_r, (int64_t)surf->clip.x);
+        int32_t x_max = (int32_t)SOL_MIN((int64_t)cx + outer_r,
+                                         (int64_t)surf->clip.x + (int64_t)surf->clip.w - 1);
+        int32_t x;
+
+        for (x = x_min; x <= x_max; ++x) {
+            int64_t dx = (int64_t)x - (int64_t)cx;
+            int64_t dist_fp = (int64_t)sol__isqrt64(((uint64_t)(dx * dx) << 16) + dy2_fp);
+            int64_t diff = dist_fp - r_mid_fp8;
+            int64_t adiff = (diff < 0) ? -diff : diff;
+            int64_t cov = half_t_fp8 + 128 - adiff;
+
+            if (cov > 0) {
+                sol__plot_cov(surf, x, y, color, (cov >= 255) ? 255u : (uint8_t)cov);
+            }
+        }
+    }
+}
+
+void sol_fill_ellipse_aa(sol_surface_t *surf, int32_t cx, int32_t cy, int32_t rx, int32_t ry,
+                         sol_color_t color) {
+    int32_t y_min;
+    int32_t y_max;
+    int32_t y;
+    int64_t rx2;
+    int64_t ry2;
+    int64_t threshold;
+
+    if (surf == NULL || surf->pixels == NULL || rx <= 0 || ry <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    if (rx == ry) {
+        sol_fill_circle_aa(surf, cx, cy, rx, color);
+        return;
+    }
+
+    rx2 = (int64_t)rx * (int64_t)rx;
+    ry2 = (int64_t)ry * (int64_t)ry;
+    threshold = rx2 * ry2 * 16; /* Scaled for 4x4 subpixel sampling */
+
+    y_min = (int32_t)SOL_MAX((int64_t)cy - (int64_t)ry - 1, (int64_t)surf->clip.y);
+    y_max = (int32_t)SOL_MIN((int64_t)cy + (int64_t)ry + 1,
+                             (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+
+    for (y = y_min; y <= y_max; ++y) {
+        int32_t x_min = (int32_t)SOL_MAX((int64_t)cx - (int64_t)rx - 1, (int64_t)surf->clip.x);
+        int32_t x_max = (int32_t)SOL_MIN((int64_t)cx + (int64_t)rx + 1,
+                                         (int64_t)surf->clip.x + (int64_t)surf->clip.w - 1);
+        int32_t x;
+
+        for (x = x_min; x <= x_max; ++x) {
+            static const int32_t k_sub[4] = {-3, -1, 1, 3}; /* Eighths around pixel center */
+            int32_t hits = 0;
+            int sy;
+            int sx;
+
+            /* Fast center interior check */
+            int64_t cdx = ((int64_t)x - (int64_t)cx);
+            int64_t cdy = ((int64_t)y - (int64_t)cy);
+            if (cdx < 0) {
+                cdx = -cdx;
+            }
+            if (cdy < 0) {
+                cdy = -cdy;
+            }
+            if ((cdx + 1) * (cdx + 1) * ry2 + (cdy + 1) * (cdy + 1) * rx2 <= rx2 * ry2) {
+                sol__plot_cov(surf, x, y, color, 255u);
+                continue;
+            }
+
+            for (sy = 0; sy < 4; ++sy) {
+                int64_t qy = ((int64_t)y - (int64_t)cy) * 4 + k_sub[sy];
+                int64_t qy2 = qy * qy * rx2;
+                for (sx = 0; sx < 4; ++sx) {
+                    int64_t qx = ((int64_t)x - (int64_t)cx) * 4 + k_sub[sx];
+                    if (qx * qx * ry2 + qy2 <= threshold) {
+                        hits++;
+                    }
+                }
+            }
+            if (hits > 0) {
+                sol__plot_cov(surf, x, y, color, (uint8_t)((hits * 255) / 16));
+            }
+        }
+    }
+}
+
+void sol_fill_rounded_rect_ex_aa(sol_surface_t *surf, sol_rect_t rect, sol_corner_radii_t radii,
+                                 sol_color_t color) {
+    sol_rect_t r;
+    int32_t row;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    if (radii.tl < 0) {
+        radii.tl = 0;
+    }
+    if (radii.tr < 0) {
+        radii.tr = 0;
+    }
+    if (radii.br < 0) {
+        radii.br = 0;
+    }
+    if (radii.bl < 0) {
+        radii.bl = 0;
+    }
+    if (radii.tl + radii.tr > rect.w) {
+        int32_t s = radii.tl + radii.tr;
+        radii.tl = (int32_t)(((int64_t)radii.tl * rect.w) / s);
+        radii.tr = rect.w - radii.tl;
+    }
+    if (radii.bl + radii.br > rect.w) {
+        int32_t s = radii.bl + radii.br;
+        radii.bl = (int32_t)(((int64_t)radii.bl * rect.w) / s);
+        radii.br = rect.w - radii.bl;
+    }
+    if (radii.tl + radii.bl > rect.h) {
+        int32_t s = radii.tl + radii.bl;
+        radii.tl = (int32_t)(((int64_t)radii.tl * rect.h) / s);
+        radii.bl = rect.h - radii.tl;
+    }
+    if (radii.tr + radii.br > rect.h) {
+        int32_t s = radii.tr + radii.br;
+        radii.tr = (int32_t)(((int64_t)radii.tr * rect.h) / s);
+        radii.br = rect.h - radii.tr;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    for (row = r.y; row < r.y + r.h; ++row) {
+        int32_t ly = row - rect.y;
+        int32_t left_r = 0;
+        int32_t right_r = 0;
+        bool left_top = false;
+        bool right_top = false;
+
+        if (ly < radii.tl) {
+            left_r = radii.tl;
+            left_top = true;
+        } else if (ly >= rect.h - radii.bl) {
+            left_r = radii.bl;
+        }
+
+        if (ly < radii.tr) {
+            right_r = radii.tr;
+            right_top = true;
+        } else if (ly >= rect.h - radii.br) {
+            right_r = radii.br;
+        }
+
+        if (left_r == 0 && right_r == 0) {
+            sol__hline_solid_clipped(surf, r.x, r.x + r.w - 1, row, color);
+        } else {
+            int32_t solid_x0 = rect.x + left_r;
+            int32_t solid_x1 = rect.x + rect.w - 1 - right_r;
+            int32_t col;
+
+            if (solid_x0 <= solid_x1) {
+                sol__hline_solid_clipped(surf, solid_x0, solid_x1, row, color);
+            }
+
+            /* Left corner AA band */
+            if (left_r > 0) {
+                int64_t cy2 = left_top ? ((int64_t)(rect.y + left_r) * 2)
+                                       : ((int64_t)(rect.y + rect.h - left_r) * 2);
+                int64_t cx2 = (int64_t)(rect.x + left_r) * 2;
+                int64_t py2 = (int64_t)row * 2 + 1;
+                int64_t dy = (py2 - cy2) * 128;
+                int64_t r_fp8 = (int64_t)left_r * 256;
+                int32_t x0 = (int32_t)SOL_MAX((int64_t)rect.x, (int64_t)r.x);
+                int32_t x1 = (int32_t)SOL_MIN((int64_t)solid_x0 - 1, (int64_t)r.x + r.w - 1);
+
+                for (col = x0; col <= x1; ++col) {
+                    int64_t dx = (cx2 - ((int64_t)col * 2 + 1)) * 128;
+                    int64_t dist = (int64_t)sol__isqrt64((uint64_t)(dx * dx) + (uint64_t)(dy * dy));
+                    int64_t cov = r_fp8 + 128 - dist;
+                    if (cov > 0) {
+                        sol__plot_cov(surf, col, row, color, (cov >= 255) ? 255u : (uint8_t)cov);
+                    }
+                }
+            }
+
+            /* Right corner AA band */
+            if (right_r > 0) {
+                int64_t cy2 = right_top ? ((int64_t)(rect.y + right_r) * 2)
+                                        : ((int64_t)(rect.y + rect.h - right_r) * 2);
+                int64_t cx2 = (int64_t)(rect.x + rect.w - right_r) * 2;
+                int64_t py2 = (int64_t)row * 2 + 1;
+                int64_t dy = (py2 - cy2) * 128;
+                int64_t r_fp8 = (int64_t)right_r * 256;
+                int32_t x0 = (int32_t)SOL_MAX((int64_t)solid_x1 + 1, (int64_t)r.x);
+                int32_t x1 = (int32_t)SOL_MIN((int64_t)rect.x + rect.w - 1, (int64_t)r.x + r.w - 1);
+
+                for (col = x0; col <= x1; ++col) {
+                    int64_t dx = (((int64_t)col * 2 + 1) - cx2) * 128;
+                    int64_t dist = (int64_t)sol__isqrt64((uint64_t)(dx * dx) + (uint64_t)(dy * dy));
+                    int64_t cov = r_fp8 + 128 - dist;
+                    if (cov > 0) {
+                        sol__plot_cov(surf, col, row, color, (cov >= 255) ? 255u : (uint8_t)cov);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void sol_fill_rounded_rect_aa(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                              sol_color_t color) {
+    sol_fill_rounded_rect_ex_aa(surf, rect, SOL_CORNERS(radius, radius, radius, radius), color);
+}
+
+void sol_draw_rounded_rect_aa(sol_surface_t *surf, sol_rect_t rect, int32_t radius,
+                              int32_t thickness, sol_color_t color) {
+    sol_rect_t r;
+    int32_t rad;
+    int32_t row;
+    int32_t col;
+    int32_t bx0;
+    int32_t by0;
+    int32_t bx1;
+    int32_t by1;
+    int32_t t_fp8;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0 || thickness <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    rad = SOL_MIN(SOL_MAX(radius, 0), SOL_MIN(rect.w, rect.h) / 2);
+    t_fp8 = thickness * 256;
+    bx0 = rect.x;
+    by0 = rect.y;
+    bx1 = rect.x + rect.w;
+    by1 = rect.y + rect.h;
+
+    r = sol_rect_intersect(SOL_RECT(rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2), surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    for (row = r.y; row < r.y + r.h; ++row) {
+        int32_t ly = row - rect.y;
+        bool in_flat_mid = (ly >= rad + thickness && ly < rect.h - rad - thickness);
+
+        for (col = r.x; col < r.x + r.w; ++col) {
+            if (in_flat_mid && col >= rect.x + thickness + 1 &&
+                col < rect.x + rect.w - thickness - 1) {
+                /* Skip completely hollow interior */
+                col = rect.x + rect.w - thickness - 2;
+                continue;
+            }
+            {
+                int32_t sd = sol__sdf_rounded_box_fp8(col, row, bx0, by0, bx1, by1, rad);
+                int32_t cov_out = 128 - sd;
+                int32_t cov_in = sd + t_fp8 + 128;
+                int32_t cov = SOL_MIN(cov_out, cov_in);
+
+                if (cov > 0) {
+                    sol__plot_cov(surf, col, row, color, (cov >= 255) ? 255u : (uint8_t)cov);
+                }
+            }
+        }
+    }
+}
+
+SOL_PRIVATE int64_t sol__edge_fn(int64_t ax, int64_t ay, int64_t bx, int64_t by, int64_t px,
+                                 int64_t py) {
+    return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
+}
+
+void sol_fill_triangle_aa(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                          int32_t x2, int32_t y2, sol_color_t color) {
+    int32_t min_x;
+    int32_t min_y;
+    int32_t max_x;
+    int32_t max_y;
+    int64_t area2;
+
+    if (surf == NULL || surf->pixels == NULL || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    area2 = sol__edge_fn(x0, y0, x1, y1, x2, y2);
+    if (area2 == 0) {
+        return;
+    }
+    if (area2 < 0) {
+        /* Ensure consistent winding */
+        int32_t tx = x1;
+        int32_t ty = y1;
+        x1 = x2;
+        y1 = y2;
+        x2 = tx;
+        y2 = ty;
+    }
+
+    min_x = (int32_t)SOL_MAX(SOL_MIN((int64_t)x0, SOL_MIN((int64_t)x1, (int64_t)x2)) - 1,
+                             (int64_t)surf->clip.x);
+    min_y = (int32_t)SOL_MAX(SOL_MIN((int64_t)y0, SOL_MIN((int64_t)y1, (int64_t)y2)) - 1,
+                             (int64_t)surf->clip.y);
+    max_x = (int32_t)SOL_MIN(SOL_MAX((int64_t)x0, SOL_MAX((int64_t)x1, (int64_t)x2)) + 1,
+                             (int64_t)surf->clip.x + (int64_t)surf->clip.w - 1);
+    max_y = (int32_t)SOL_MIN(SOL_MAX((int64_t)y0, SOL_MAX((int64_t)y1, (int64_t)y2)) + 1,
+                             (int64_t)surf->clip.y + (int64_t)surf->clip.h - 1);
+
+    if (min_x > max_x || min_y > max_y) {
+        return;
+    }
+
+    {
+        /* Precompute bounding-box edge tolerance for fast interior check (coordinates scaled by 4)
+         */
+        int64_t sx0 = (int64_t)x0 * 4;
+        int64_t sy0 = (int64_t)y0 * 4;
+        int64_t sx1 = (int64_t)x1 * 4;
+        int64_t sy1 = (int64_t)y1 * 4;
+        int64_t sx2 = (int64_t)x2 * 4;
+        int64_t sy2 = (int64_t)y2 * 4;
+        int32_t y;
+        int32_t x;
+
+        for (y = min_y; y <= max_y; ++y) {
+            for (x = min_x; x <= max_x; ++x) {
+                static const int32_t k_off[4] = {0, 1, 2, 3};
+                int32_t hits = 0;
+                int sy;
+                int sx;
+
+                for (sy = 0; sy < 4; ++sy) {
+                    int64_t py = (int64_t)y * 4 + k_off[sy];
+                    for (sx = 0; sx < 4; ++sx) {
+                        int64_t px = (int64_t)x * 4 + k_off[sx];
+                        if (sol__edge_fn(sx0, sy0, sx1, sy1, px, py) >= 0 &&
+                            sol__edge_fn(sx1, sy1, sx2, sy2, px, py) >= 0 &&
+                            sol__edge_fn(sx2, sy2, sx0, sy0, px, py) >= 0) {
+                            hits++;
+                        }
+                    }
+                }
+                if (hits > 0) {
+                    sol__plot_cov(surf, x, y, color, (uint8_t)((hits * 255) / 16));
+                }
+            }
+        }
+    }
+}
+/* === END sol_aa.c === */
+
+/* === BEGIN sol_fx.c === */
+
+#define SOL__MAX_BLUR_RADIUS 64
+
+SOL_PRIVATE void sol__stackblur_span(uint32_t *base, int32_t len, int32_t step, int32_t rad) {
+    uint32_t stack[SOL__MAX_BLUR_RADIUS * 2 + 1];
+    int32_t div = rad * 2 + 1;
+    uint32_t divsum = (uint32_t)(rad + 1) * (uint32_t)(rad + 1);
+    uint32_t sum_a = 0u;
+    uint32_t sum_r = 0u;
+    uint32_t sum_g = 0u;
+    uint32_t sum_b = 0u;
+    uint32_t in_a = 0u;
+    uint32_t in_r = 0u;
+    uint32_t in_g = 0u;
+    uint32_t in_b = 0u;
+    uint32_t out_a = 0u;
+    uint32_t out_r = 0u;
+    uint32_t out_g = 0u;
+    uint32_t out_b = 0u;
+    int32_t stack_ptr = rad;
+    int32_t i;
+    int32_t pos;
+
+    if (len <= 1) {
+        return;
+    }
+
+    for (i = -rad; i <= rad; ++i) {
+        int32_t s = (i < 0) ? 0 : ((i >= len) ? (len - 1) : i);
+        uint32_t p = base[(size_t)s * (size_t)step];
+        uint32_t w = (uint32_t)(rad + 1 - (i < 0 ? -i : i));
+        uint32_t pa = SOL_COLOR_A(p);
+        uint32_t pr = SOL_COLOR_R(p);
+        uint32_t pg = SOL_COLOR_G(p);
+        uint32_t pb = SOL_COLOR_B(p);
+
+        stack[i + rad] = p;
+        sum_a += pa * w;
+        sum_r += pr * w;
+        sum_g += pg * w;
+        sum_b += pb * w;
+
+        if (i > 0) {
+            in_a += pa;
+            in_r += pr;
+            in_g += pg;
+            in_b += pb;
+        } else {
+            out_a += pa;
+            out_r += pr;
+            out_g += pg;
+            out_b += pb;
+        }
+    }
+
+    {
+        uint64_t inv32 = ((1ull << 32) + (uint64_t)divsum - 1ull) / (uint64_t)divsum;
+
+        for (pos = 0; pos < len; ++pos) {
+            uint32_t nxt_c;
+            uint32_t old_c;
+            int32_t next_pos;
+            int32_t stack_start;
+            uint32_t oa = (uint32_t)(((uint64_t)sum_a * inv32) >> 32);
+            uint32_t or_ = (uint32_t)(((uint64_t)sum_r * inv32) >> 32);
+            uint32_t og = (uint32_t)(((uint64_t)sum_g * inv32) >> 32);
+            uint32_t ob = (uint32_t)(((uint64_t)sum_b * inv32) >> 32);
+
+            base[(size_t)pos * (size_t)step] = SOL_ARGB(oa, or_, og, ob);
+
+            sum_a -= out_a;
+            sum_r -= out_r;
+            sum_g -= out_g;
+            sum_b -= out_b;
+
+            stack_start = stack_ptr - rad + div;
+            if (stack_start >= div) {
+                stack_start -= div;
+            }
+
+            old_c = stack[stack_start];
+            out_a -= SOL_COLOR_A(old_c);
+            out_r -= SOL_COLOR_R(old_c);
+            out_g -= SOL_COLOR_G(old_c);
+            out_b -= SOL_COLOR_B(old_c);
+
+            next_pos = pos + rad + 1;
+            if (next_pos >= len) {
+                next_pos = len - 1;
+            }
+            nxt_c = base[(size_t)next_pos * (size_t)step];
+            stack[stack_start] = nxt_c;
+
+            in_a += SOL_COLOR_A(nxt_c);
+            in_r += SOL_COLOR_R(nxt_c);
+            in_g += SOL_COLOR_G(nxt_c);
+            in_b += SOL_COLOR_B(nxt_c);
+
+            sum_a += in_a;
+            sum_r += in_r;
+            sum_g += in_g;
+            sum_b += in_b;
+
+            stack_ptr++;
+            if (stack_ptr >= div) {
+                stack_ptr = 0;
+            }
+            {
+                uint32_t mid_c = stack[stack_ptr];
+                out_a += SOL_COLOR_A(mid_c);
+                out_r += SOL_COLOR_R(mid_c);
+                out_g += SOL_COLOR_G(mid_c);
+                out_b += SOL_COLOR_B(mid_c);
+                in_a -= SOL_COLOR_A(mid_c);
+                in_r -= SOL_COLOR_R(mid_c);
+                in_g -= SOL_COLOR_G(mid_c);
+                in_b -= SOL_COLOR_B(mid_c);
+            }
+        }
+    }
+}
+
+void sol_blur_rect(sol_surface_t *surf, sol_rect_t rect, int32_t radius) {
+    sol_rect_t r;
+    int32_t rad;
+    int32_t x;
+    int32_t y;
+
+    if (surf == NULL || surf->pixels == NULL || radius <= 0) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 1 || r.h <= 1) {
+        return;
+    }
+
+    rad = (radius > SOL__MAX_BLUR_RADIUS) ? SOL__MAX_BLUR_RADIUS : radius;
+
+    for (y = 0; y < r.h; ++y) {
+        sol__stackblur_span(surf->pixels + (size_t)(r.y + y) * (size_t)surf->stride + (size_t)r.x,
+                            r.w, 1, rad);
+    }
+    for (x = 0; x < r.w; ++x) {
+        sol__stackblur_span(surf->pixels + (size_t)r.y * (size_t)surf->stride + (size_t)(r.x + x),
+                            r.h, surf->stride, rad);
+    }
+}
+
+void sol_blur_rounded_rect(sol_surface_t *surf, sol_rect_t rect, int32_t corner_radius,
+                           int32_t blur_radius) {
+    sol_rect_t r;
+    int32_t cr;
+    int32_t rad;
+    int32_t row;
+    int32_t col;
+    uint64_t cr2;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 1 || rect.h <= 1 || blur_radius <= 0) {
+        return;
+    }
+    if (corner_radius <= 0) {
+        sol_blur_rect(surf, rect, blur_radius);
+        return;
+    }
+
+    cr = SOL_MIN(corner_radius, SOL_MIN(rect.w, rect.h) / 2);
+    if (cr <= 0) {
+        sol_blur_rect(surf, rect, blur_radius);
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 1 || r.h <= 1) {
+        return;
+    }
+
+    rad = (blur_radius > SOL__MAX_BLUR_RADIUS) ? SOL__MAX_BLUR_RADIUS : blur_radius;
+    cr2 = (uint64_t)cr * (uint64_t)cr;
+
+    /* Pass 1: Horizontal spans trimmed to rounded corners */
+    for (row = r.y; row < r.y + r.h; ++row) {
+        int32_t ly = row - rect.y;
+        int32_t inset = 0;
+
+        if (ly < cr) {
+            int64_t dy = (int64_t)cr - (int64_t)ly;
+            inset = cr - (int32_t)sol__isqrt64(cr2 - (uint64_t)(dy * dy));
+        } else if (ly >= rect.h - cr) {
+            int64_t dy = (int64_t)ly - (int64_t)(rect.h - 1 - cr);
+            inset = cr - (int32_t)sol__isqrt64(cr2 - (uint64_t)(dy * dy));
+        }
+
+        {
+            int32_t x0 = (int32_t)SOL_MAX((int64_t)rect.x + inset, (int64_t)r.x);
+            int32_t x1 =
+                (int32_t)SOL_MIN((int64_t)rect.x + rect.w - 1 - inset, (int64_t)r.x + r.w - 1);
+            if (x1 > x0) {
+                sol__stackblur_span(surf->pixels + (size_t)row * (size_t)surf->stride + (size_t)x0,
+                                    x1 - x0 + 1, 1, rad);
+            }
+        }
+    }
+
+    /* Pass 2: Vertical spans trimmed to rounded corners */
+    for (col = r.x; col < r.x + r.w; ++col) {
+        int32_t lx = col - rect.x;
+        int32_t inset = 0;
+
+        if (lx < cr) {
+            int64_t dx = (int64_t)cr - (int64_t)lx;
+            inset = cr - (int32_t)sol__isqrt64(cr2 - (uint64_t)(dx * dx));
+        } else if (lx >= rect.w - cr) {
+            int64_t dx = (int64_t)lx - (int64_t)(rect.w - 1 - cr);
+            inset = cr - (int32_t)sol__isqrt64(cr2 - (uint64_t)(dx * dx));
+        }
+
+        {
+            int32_t y0 = (int32_t)SOL_MAX((int64_t)rect.y + inset, (int64_t)r.y);
+            int32_t y1 =
+                (int32_t)SOL_MIN((int64_t)rect.y + rect.h - 1 - inset, (int64_t)r.y + r.h - 1);
+            if (y1 > y0) {
+                sol__stackblur_span(surf->pixels + (size_t)y0 * (size_t)surf->stride + (size_t)col,
+                                    y1 - y0 + 1, surf->stride, rad);
+            }
+        }
+    }
+}
+
+void sol_draw_box_shadow(sol_surface_t *surf, sol_rect_t rect, int32_t corner_radius,
+                         int32_t offset_x, int32_t offset_y, int32_t blur_radius, int32_t spread,
+                         sol_color_t color) {
+    sol_rect_t box;
+    sol_rect_t outer;
+    sol_rect_t clip_r;
+    int32_t rad;
+    int32_t blur;
+    int64_t blur_fp8;
+
+    if (surf == NULL || surf->pixels == NULL || rect.w <= 0 || rect.h <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    box = sol_rect_inset(SOL_RECT(rect.x + offset_x, rect.y + offset_y, rect.w, rect.h), -spread,
+                         -spread);
+    if (box.w <= 0 || box.h <= 0) {
+        return;
+    }
+
+    blur = (blur_radius < 0) ? 0 : blur_radius;
+    rad = SOL_MIN(SOL_MAX(corner_radius + spread, 0), SOL_MIN(box.w, box.h) / 2);
+    if (blur == 0) {
+        sol_fill_rounded_rect_aa(surf, box, rad, color);
+        return;
+    }
+
+    outer = SOL_RECT(box.x - blur, box.y - blur, box.w + blur * 2, box.h + blur * 2);
+    clip_r = sol_rect_intersect(outer, surf->clip);
+    if (clip_r.w <= 0 || clip_r.h <= 0) {
+        return;
+    }
+
+    blur_fp8 = (int64_t)blur * 256;
+
+    {
+        int32_t edge_pad = SOL_MAX(rad, blur);
+        int32_t core_x0 = box.x + edge_pad;
+        int32_t core_x1 = box.x + box.w - 1 - edge_pad;
+        int32_t core_y0 = box.y + edge_pad;
+        int32_t core_y1 = box.y + box.h - 1 - edge_pad;
+        uint32_t base_a = SOL_COLOR_A(color);
+        uint32_t rgb = color & 0x00FFFFFFu;
+        int32_t row;
+        int32_t col;
+
+        for (row = clip_r.y; row < clip_r.y + clip_r.h; ++row) {
+            bool in_core_y = (core_x0 <= core_x1) && (row >= core_y0 && row <= core_y1);
+            int32_t mid_span_x0 = SOL_MAX(core_x0, clip_r.x);
+            int32_t mid_span_x1 = SOL_MIN(core_x1, clip_r.x + clip_r.w - 1);
+
+            for (col = clip_r.x; col < clip_r.x + clip_r.w; ++col) {
+                /* Fast horizontal span across straight top/center/bottom regions (zero sqrt!) */
+                if (core_x0 <= core_x1 && col == mid_span_x0 && mid_span_x0 <= mid_span_x1) {
+                    if (in_core_y) {
+                        sol__hline_solid_clipped(surf, mid_span_x0, mid_span_x1, row, color);
+                    } else {
+                        int32_t sd = sol__sdf_rounded_box_fp8(col, row, box.x, box.y, box.x + box.w,
+                                                              box.y + box.h, rad);
+                        if (sd <= -blur_fp8) {
+                            sol__hline_solid_clipped(surf, mid_span_x0, mid_span_x1, row, color);
+                        } else if (sd < blur_fp8) {
+                            uint64_t t256 =
+                                (uint64_t)((blur_fp8 - sd) * 256) / (uint64_t)(2 * blur_fp8);
+                            uint64_t smooth;
+                            uint8_t cov;
+                            uint32_t sa;
+                            if (t256 > 256u) {
+                                t256 = 256u;
+                            }
+                            smooth = (t256 * t256 * (768u - 2u * t256)) >> 16;
+                            cov = (smooth >= 255u) ? 255u : (uint8_t)smooth;
+                            sa = sol__div255(base_a * (uint32_t)cov);
+                            if (sa > 0u) {
+                                sol__hline_solid_clipped(surf, mid_span_x0, mid_span_x1, row,
+                                                         rgb | (sa << 24));
+                            }
+                        }
+                    }
+                    col = mid_span_x1;
+                    continue;
+                }
+
+                {
+                    int32_t sd = sol__sdf_rounded_box_fp8(col, row, box.x, box.y, box.x + box.w,
+                                                          box.y + box.h, rad);
+                    if (sd <= -blur_fp8) {
+                        sol__plot_cov(surf, col, row, color, 255u);
+                    } else if (sd < blur_fp8) {
+                        uint64_t t256 =
+                            (uint64_t)((blur_fp8 - sd) * 256) / (uint64_t)(2 * blur_fp8);
+                        uint64_t smooth;
+                        if (t256 > 256u) {
+                            t256 = 256u;
+                        }
+                        smooth = (t256 * t256 * (768u - 2u * t256)) >> 16;
+                        sol__plot_cov(surf, col, row, color,
+                                      (smooth >= 255u) ? 255u : (uint8_t)smooth);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void sol_apply_noise(sol_surface_t *surf, sol_rect_t rect, uint8_t amount, uint32_t seed) {
+    sol_rect_t r;
+    int32_t row;
+    int32_t col;
+    uint32_t state = (seed == 0u) ? 0x9E3779B9u : seed;
+
+    if (surf == NULL || surf->pixels == NULL || amount == 0u) {
+        return;
+    }
+
+    r = sol_rect_intersect(rect, surf->clip);
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    for (row = 0; row < r.h; ++row) {
+        uint32_t *dst = surf->pixels + (size_t)(r.y + row) * (size_t)surf->stride + (size_t)r.x;
+        for (col = 0; col < r.w; ++col) {
+            int32_t jitter;
+            uint32_t c = dst[col];
+            int32_t cr;
+            int32_t cg;
+            int32_t cb;
+
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+
+            jitter = (int32_t)(state % (uint32_t)(amount * 2u + 1u)) - (int32_t)amount;
+            cr = (int32_t)SOL_COLOR_R(c) + jitter;
+            cg = (int32_t)SOL_COLOR_G(c) + jitter;
+            cb = (int32_t)SOL_COLOR_B(c) + jitter;
+
+            cr = (cr < 0) ? 0 : ((cr > 255) ? 255 : cr);
+            cg = (cg < 0) ? 0 : ((cg > 255) ? 255 : cg);
+            cb = (cb < 0) ? 0 : ((cb > 255) ? 255 : cb);
+
+            dst[col] = SOL_ARGB(SOL_COLOR_A(c), cr, cg, cb);
+        }
+    }
+}
+/* === END sol_fx.c === */
+
+/* === BEGIN sol_path.c === */
+
+SOL_PRIVATE int64_t sol__abs64(int64_t v) {
+    return (v < 0) ? -v : v;
+}
+
+SOL_PRIVATE int32_t sol__round_fp8_to_i32(int64_t v) {
+    return (v >= 0) ? (int32_t)((v + 128) >> 8) : (int32_t)(-(((-v) + 128) >> 8));
+}
+
+/* ============================================================================
+ * Iterative Bezier Subdivision (24.8 Fixed-Point, zero recursion, zero floats)
+ * ============================================================================ */
+
+typedef struct sol__quad_seg {
+    int64_t x0, y0, cx, cy, x1, y1;
+    int depth;
+} sol__quad_seg_t;
+
+typedef struct sol__cubic_seg {
+    int64_t x0, y0, c1x, c1y, c2x, c2y, x1, y1;
+    int depth;
+} sol__cubic_seg_t;
+
+SOL_PRIVATE void sol__emit_line_cb(sol_surface_t *surf, sol_path_t *path, int32_t x0, int32_t y0,
+                                   int32_t x1, int32_t y1, sol_color_t color, bool aa) {
+    if (path != NULL) {
+        sol_path_line_to(path, x1, y1);
+    } else if (surf != NULL) {
+        if (aa) {
+            sol_draw_line_aa(surf, x0, y0, x1, y1, color);
+        } else {
+            sol_draw_line(surf, x0, y0, x1, y1, color);
+        }
+    }
+}
+
+SOL_PRIVATE void sol__flatten_quad(sol_surface_t *surf, sol_path_t *path, int32_t ix0, int32_t iy0,
+                                   int32_t icx, int32_t icy, int32_t ix1, int32_t iy1,
+                                   sol_color_t color, bool aa) {
+    sol__quad_seg_t stack[16];
+    int sp = 0;
+
+    stack[sp].x0 = (int64_t)ix0 << 8;
+    stack[sp].y0 = (int64_t)iy0 << 8;
+    stack[sp].cx = (int64_t)icx << 8;
+    stack[sp].cy = (int64_t)icy << 8;
+    stack[sp].x1 = (int64_t)ix1 << 8;
+    stack[sp].y1 = (int64_t)iy1 << 8;
+    stack[sp].depth = 0;
+    sp++;
+
+    while (sp > 0) {
+        sol__quad_seg_t seg = stack[--sp];
+        /* Midpoint deviation from chord: (x0 + x1)/2 - (x0 + 2*cx + x1)/4 = (x0 - 2*cx + x1)/4 */
+        int64_t dev_x = sol__abs64(seg.x0 - 2 * seg.cx + seg.x1);
+        int64_t dev_y = sol__abs64(seg.y0 - 2 * seg.cy + seg.y1);
+
+        if ((dev_x + dev_y) <= 256 || seg.depth >= 10 || sp >= 14) {
+            sol__emit_line_cb(surf, path, sol__round_fp8_to_i32(seg.x0),
+                              sol__round_fp8_to_i32(seg.y0), sol__round_fp8_to_i32(seg.x1),
+                              sol__round_fp8_to_i32(seg.y1), color, aa);
+        } else {
+            int64_t q0x = (seg.x0 + seg.cx) >> 1;
+            int64_t q0y = (seg.y0 + seg.cy) >> 1;
+            int64_t q1x = (seg.cx + seg.x1) >> 1;
+            int64_t q1y = (seg.cy + seg.y1) >> 1;
+            int64_t mx = (q0x + q1x) >> 1;
+            int64_t my = (q0y + q1y) >> 1;
+
+            /* Push right half first so left half pops and emits in order */
+            stack[sp].x0 = mx;
+            stack[sp].y0 = my;
+            stack[sp].cx = q1x;
+            stack[sp].cy = q1y;
+            stack[sp].x1 = seg.x1;
+            stack[sp].y1 = seg.y1;
+            stack[sp].depth = seg.depth + 1;
+            sp++;
+
+            stack[sp].x0 = seg.x0;
+            stack[sp].y0 = seg.y0;
+            stack[sp].cx = q0x;
+            stack[sp].cy = q0y;
+            stack[sp].x1 = mx;
+            stack[sp].y1 = my;
+            stack[sp].depth = seg.depth + 1;
+            sp++;
+        }
+    }
+}
+
+SOL_PRIVATE void sol__flatten_cubic(sol_surface_t *surf, sol_path_t *path, int32_t ix0, int32_t iy0,
+                                    int32_t ic1x, int32_t ic1y, int32_t ic2x, int32_t ic2y,
+                                    int32_t ix1, int32_t iy1, sol_color_t color, bool aa) {
+    sol__cubic_seg_t stack[16];
+    int sp = 0;
+
+    stack[sp].x0 = (int64_t)ix0 << 8;
+    stack[sp].y0 = (int64_t)iy0 << 8;
+    stack[sp].c1x = (int64_t)ic1x << 8;
+    stack[sp].c1y = (int64_t)ic1y << 8;
+    stack[sp].c2x = (int64_t)ic2x << 8;
+    stack[sp].c2y = (int64_t)ic2y << 8;
+    stack[sp].x1 = (int64_t)ix1 << 8;
+    stack[sp].y1 = (int64_t)iy1 << 8;
+    stack[sp].depth = 0;
+    sp++;
+
+    while (sp > 0) {
+        sol__cubic_seg_t seg = stack[--sp];
+        /* Wang / cubic flatness bound: max(|c1 - (2*x0+x1)/3|, |c2 - (x0+2*x1)/3|) */
+        int64_t d1x = sol__abs64(3 * seg.c1x - 2 * seg.x0 - seg.x1);
+        int64_t d1y = sol__abs64(3 * seg.c1y - 2 * seg.y0 - seg.y1);
+        int64_t d2x = sol__abs64(3 * seg.c2x - seg.x0 - 2 * seg.x1);
+        int64_t d2y = sol__abs64(3 * seg.c2y - seg.y0 - 2 * seg.y1);
+        int64_t err = SOL_MAX(d1x + d1y, d2x + d2y);
+
+        if (err <= 384 || seg.depth >= 10 || sp >= 14) {
+            sol__emit_line_cb(surf, path, sol__round_fp8_to_i32(seg.x0),
+                              sol__round_fp8_to_i32(seg.y0), sol__round_fp8_to_i32(seg.x1),
+                              sol__round_fp8_to_i32(seg.y1), color, aa);
+        } else {
+            int64_t x01 = (seg.x0 + seg.c1x) >> 1;
+            int64_t y01 = (seg.y0 + seg.c1y) >> 1;
+            int64_t x12 = (seg.c1x + seg.c2x) >> 1;
+            int64_t y12 = (seg.c1y + seg.c2y) >> 1;
+            int64_t x23 = (seg.c2x + seg.x1) >> 1;
+            int64_t y23 = (seg.c2y + seg.y1) >> 1;
+            int64_t x012 = (x01 + x12) >> 1;
+            int64_t y012 = (y01 + y12) >> 1;
+            int64_t x123 = (x12 + x23) >> 1;
+            int64_t y123 = (y12 + y23) >> 1;
+            int64_t mx = (x012 + x123) >> 1;
+            int64_t my = (y012 + y123) >> 1;
+
+            stack[sp].x0 = mx;
+            stack[sp].y0 = my;
+            stack[sp].c1x = x123;
+            stack[sp].c1y = y123;
+            stack[sp].c2x = x23;
+            stack[sp].c2y = y23;
+            stack[sp].x1 = seg.x1;
+            stack[sp].y1 = seg.y1;
+            stack[sp].depth = seg.depth + 1;
+            sp++;
+
+            stack[sp].x0 = seg.x0;
+            stack[sp].y0 = seg.y0;
+            stack[sp].c1x = x01;
+            stack[sp].c1y = y01;
+            stack[sp].c2x = x012;
+            stack[sp].c2y = y012;
+            stack[sp].x1 = mx;
+            stack[sp].y1 = my;
+            stack[sp].depth = seg.depth + 1;
+            sp++;
+        }
+    }
+}
+
+void sol_draw_quad_bezier(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t cx, int32_t cy,
+                          int32_t x1, int32_t y1, sol_color_t color, bool aa) {
+    if (surf == NULL || surf->pixels == NULL || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    sol__flatten_quad(surf, NULL, x0, y0, cx, cy, x1, y1, color, aa);
+}
+
+void sol_draw_cubic_bezier(sol_surface_t *surf, int32_t x0, int32_t y0, int32_t c1x, int32_t c1y,
+                           int32_t c2x, int32_t c2y, int32_t x1, int32_t y1, sol_color_t color,
+                           bool aa) {
+    if (surf == NULL || surf->pixels == NULL || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    sol__flatten_cubic(surf, NULL, x0, y0, c1x, c1y, c2x, c2y, x1, y1, color, aa);
+}
+
+/* ============================================================================
+ * Arena-Backed Path Builder
+ * ============================================================================ */
+
+SOL_PRIVATE sol_status_t sol__path_append_pt(sol_path_t *path, int32_t x, int32_t y) {
+    sol_path_subpath_t *sub = path->curr;
+    sol_path_chunk_t *chunk;
+
+    if (sub == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    if (sub->tail != NULL && sub->tail->count > 0u) {
+        sol_point_t last = sub->tail->pts[sub->tail->count - 1u];
+        if (last.x == x && last.y == y) {
+            return SOL_OK;
+        }
+    }
+
+    if (sub->tail == NULL || sub->tail->count >= SOL_PATH_CHUNK_CAP) {
+        chunk = (sol_path_chunk_t *)sol_arena_alloc(path->arena, sizeof(sol_path_chunk_t));
+        if (chunk == NULL) {
+            path->oom = true;
+            return SOL_ERR_OUT_OF_BOUNDS;
+        }
+        chunk->count = 0u;
+        chunk->next = NULL;
+
+        if (sub->tail == NULL) {
+            sub->head = chunk;
+            sub->tail = chunk;
+        } else {
+            sub->tail->next = chunk;
+            sub->tail = chunk;
+        }
+    }
+
+    sub->tail->pts[sub->tail->count++] = SOL_POINT(x, y);
+    sub->point_count++;
+    path->curr_pt = SOL_POINT(x, y);
+    path->has_curr = true;
+    return SOL_OK;
+}
+
+sol_status_t sol_path_init(sol_path_t *path, sol_arena_t *arena) {
+    if (path == NULL || arena == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    path->arena = arena;
+    path->subpaths = NULL;
+    path->curr = NULL;
+    path->curr_pt = SOL_POINT(0, 0);
+    path->has_curr = false;
+    path->oom = false;
+    return SOL_OK;
+}
+
+void sol_path_reset(sol_path_t *path) {
+    if (path == NULL) {
+        return;
+    }
+    path->subpaths = NULL;
+    path->curr = NULL;
+    path->curr_pt = SOL_POINT(0, 0);
+    path->has_curr = false;
+    path->oom = false;
+}
+
+sol_status_t sol_path_move_to(sol_path_t *path, int32_t x, int32_t y) {
+    sol_path_subpath_t *sub;
+
+    if (path == NULL || path->arena == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (path->oom) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    sub = (sol_path_subpath_t *)sol_arena_alloc(path->arena, sizeof(sol_path_subpath_t));
+    if (sub == NULL) {
+        path->oom = true;
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    sub->head = NULL;
+    sub->tail = NULL;
+    sub->point_count = 0u;
+    sub->closed = false;
+    sub->next = NULL;
+
+    if (path->subpaths == NULL) {
+        path->subpaths = sub;
+        path->curr = sub;
+    } else {
+        path->curr->next = sub;
+        path->curr = sub;
+    }
+
+    return sol__path_append_pt(path, x, y);
+}
+
+sol_status_t sol_path_line_to(sol_path_t *path, int32_t x, int32_t y) {
+    if (path == NULL || path->arena == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (path->oom) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    if (path->curr == NULL || !path->has_curr) {
+        return sol_path_move_to(path, x, y);
+    }
+    return sol__path_append_pt(path, x, y);
+}
+
+sol_status_t sol_path_quad_to(sol_path_t *path, int32_t cx, int32_t cy, int32_t x, int32_t y) {
+    if (path == NULL || path->arena == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (path->oom) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    if (!path->has_curr) {
+        return sol_path_move_to(path, x, y);
+    }
+    sol__flatten_quad(NULL, path, path->curr_pt.x, path->curr_pt.y, cx, cy, x, y, 0u, false);
+    return path->oom ? SOL_ERR_OUT_OF_BOUNDS : SOL_OK;
+}
+
+sol_status_t sol_path_cubic_to(sol_path_t *path, int32_t c1x, int32_t c1y, int32_t c2x, int32_t c2y,
+                               int32_t x, int32_t y) {
+    if (path == NULL || path->arena == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (path->oom) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    if (!path->has_curr) {
+        return sol_path_move_to(path, x, y);
+    }
+    sol__flatten_cubic(NULL, path, path->curr_pt.x, path->curr_pt.y, c1x, c1y, c2x, c2y, x, y, 0u,
+                       false);
+    return path->oom ? SOL_ERR_OUT_OF_BOUNDS : SOL_OK;
+}
+
+sol_status_t sol_path_arc_to(sol_path_t *path, int32_t cx, int32_t cy, int32_t rx, int32_t ry,
+                             int32_t start_deg, int32_t end_deg) {
+    int32_t span;
+    int32_t steps;
+    int32_t i;
+
+    if (path == NULL || path->arena == NULL || rx < 0 || ry < 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (path->oom) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    span = end_deg - start_deg;
+    {
+        int32_t abs_span = (span < 0) ? -span : span;
+        int32_t max_r = SOL_MAX(rx, ry);
+        steps = SOL_MAX(4, (abs_span * SOL_MAX(max_r, 8)) / 240);
+        if (steps > 128) {
+            steps = 128;
+        }
+    }
+
+    for (i = 0; i <= steps; ++i) {
+        int32_t deg = start_deg + (span * i) / steps;
+        int32_t px = cx + (int32_t)(((int64_t)rx * (int64_t)sol__cos_deg_fp16(deg)) >> 16);
+        int32_t py = cy + (int32_t)(((int64_t)ry * (int64_t)sol__sin_deg_fp16(deg)) >> 16);
+        sol_status_t st = (i == 0 && !path->has_curr) ? sol_path_move_to(path, px, py)
+                                                      : sol_path_line_to(path, px, py);
+        if (st != SOL_OK) {
+            return st;
+        }
+    }
+    return SOL_OK;
+}
+
+sol_status_t sol_path_close(sol_path_t *path) {
+    if (path == NULL || path->curr == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    path->curr->closed = true;
+    if (path->curr->head != NULL && path->curr->head->count > 0u) {
+        path->curr_pt = path->curr->head->pts[0];
+    }
+    return SOL_OK;
+}
+
+/* ============================================================================
+ * Scanline Polygon & Path Rasterizer (Even-Odd & Non-Zero + 4x Subpixel AA)
+ * ============================================================================ */
+
+typedef struct sol__poly_edge {
+    int32_t x0_fp8;
+    int32_t y0_sub;
+    int32_t x1_fp8;
+    int32_t y1_sub;
+    int32_t dir;
+} sol__poly_edge_t;
+
+typedef struct sol__poly_hit {
+    int32_t x_fp8;
+    int32_t dir;
+} sol__poly_hit_t;
+
+SOL_PRIVATE void sol__add_edge(sol__poly_edge_t *edges, size_t *edge_count, int32_t x0, int32_t y0,
+                               int32_t x1, int32_t y1, int32_t sub_scale, int32_t *min_y,
+                               int32_t *max_y) {
+    int32_t sy0 = y0 * sub_scale;
+    int32_t sy1 = y1 * sub_scale;
+    int32_t sx0 = x0 * 256 + 128;
+    int32_t sx1 = x1 * 256 + 128;
+    int32_t dir = 1;
+
+    if (sy0 == sy1) {
+        return;
+    }
+    if (sy0 > sy1) {
+        int32_t tx = sx0;
+        int32_t ty = sy0;
+        sx0 = sx1;
+        sy0 = sy1;
+        sx1 = tx;
+        sy1 = ty;
+        dir = -1;
+    }
+
+    if (y0 < *min_y) {
+        *min_y = y0;
+    }
+    if (y1 < *min_y) {
+        *min_y = y1;
+    }
+    if (y0 > *max_y) {
+        *max_y = y0;
+    }
+    if (y1 > *max_y) {
+        *max_y = y1;
+    }
+
+    edges[*edge_count].x0_fp8 = sx0;
+    edges[*edge_count].y0_sub = sy0;
+    edges[*edge_count].x1_fp8 = sx1;
+    edges[*edge_count].y1_sub = sy1;
+    edges[*edge_count].dir = dir;
+    (*edge_count)++;
+}
+
+SOL_PRIVATE void sol__sort_hits(sol__poly_hit_t *hits, size_t count) {
+    size_t i;
+    for (i = 1u; i < count; ++i) {
+        sol__poly_hit_t key = hits[i];
+        size_t j = i;
+        while (j > 0u && hits[j - 1u].x_fp8 > key.x_fp8) {
+            hits[j] = hits[j - 1u];
+            j--;
+        }
+        hits[j] = key;
+    }
+}
+
+SOL_PRIVATE void sol__rasterize_edges(sol_surface_t *surf, const sol__poly_edge_t *edges,
+                                      size_t edge_count, int32_t min_y, int32_t max_y,
+                                      int32_t sub_scale, sol_fill_rule_t rule, sol_color_t color,
+                                      sol__poly_hit_t *hits, uint8_t *cov_row, int32_t cov_cap,
+                                      bool aa) {
+    int32_t clip_x0 = surf->clip.x;
+    int32_t clip_x1 = surf->clip.x + surf->clip.w - 1;
+    int32_t clip_y0 = surf->clip.y;
+    int32_t clip_y1 = surf->clip.y + surf->clip.h - 1;
+    int32_t y_start = SOL_MAX(min_y, clip_y0);
+    int32_t y_end = SOL_MIN(max_y, clip_y1);
+    int32_t row_w = clip_x1 - clip_x0 + 1;
+    int32_t y;
+
+    if (edge_count == 0u || y_start > y_end || row_w <= 0) {
+        return;
+    }
+    if (row_w > cov_cap) {
+        row_w = cov_cap;
+    }
+
+    for (y = y_start; y <= y_end; ++y) {
+        int32_t sy;
+        int32_t col;
+
+        SOL_MEMSET(cov_row, 0, (size_t)row_w);
+
+        for (sy = 0; sy < sub_scale; ++sy) {
+            int32_t sub_y = y * sub_scale + sy;
+            size_t hit_count = 0u;
+            size_t e;
+            size_t h;
+            int32_t winding = 0;
+            bool inside = false;
+            int32_t span_start_fp8 = 0;
+
+            for (e = 0u; e < edge_count; ++e) {
+                if (sub_y >= edges[e].y0_sub && sub_y < edges[e].y1_sub) {
+                    int64_t dy = (int64_t)edges[e].y1_sub - (int64_t)edges[e].y0_sub;
+                    int64_t dx = (int64_t)edges[e].x1_fp8 - (int64_t)edges[e].x0_fp8;
+                    int64_t x_fp8 = (int64_t)edges[e].x0_fp8 +
+                                    (dx * ((int64_t)sub_y - (int64_t)edges[e].y0_sub)) / dy;
+                    hits[hit_count].x_fp8 = (int32_t)x_fp8;
+                    hits[hit_count].dir = edges[e].dir;
+                    hit_count++;
+                }
+            }
+
+            if (hit_count < 2u) {
+                continue;
+            }
+
+            sol__sort_hits(hits, hit_count);
+
+            for (h = 0u; h < hit_count; ++h) {
+                bool next_inside;
+                if (rule == SOL_FILL_EVEN_ODD) {
+                    winding ^= 1;
+                    next_inside = (winding != 0);
+                } else {
+                    winding += hits[h].dir;
+                    next_inside = (winding != 0);
+                }
+
+                if (!inside && next_inside) {
+                    span_start_fp8 = hits[h].x_fp8;
+                    inside = true;
+                } else if (inside && !next_inside) {
+                    int32_t x0_fp8 = span_start_fp8;
+                    int32_t x1_fp8 = hits[h].x_fp8;
+                    inside = false;
+
+                    if (x1_fp8 > x0_fp8) {
+                        if (!aa) {
+                            int32_t px0 = (x0_fp8 >> 8);
+                            int32_t px1 = (x1_fp8 >> 8);
+                            if (px0 < clip_x0) {
+                                px0 = clip_x0;
+                            }
+                            if (px1 > clip_x0 + row_w - 1) {
+                                px1 = clip_x0 + row_w - 1;
+                            }
+                            for (col = px0; col <= px1; ++col) {
+                                cov_row[col - clip_x0] = 255u;
+                            }
+                        } else {
+                            int32_t px0 = (x0_fp8 >= 0) ? (x0_fp8 >> 8) : -(((-x0_fp8) + 255) >> 8);
+                            int32_t px1 = (x1_fp8 >= 0) ? (x1_fp8 >> 8) : -(((-x1_fp8) + 255) >> 8);
+                            uint8_t step_cov = (uint8_t)(255 / sub_scale);
+
+                            if (px0 == px1) {
+                                if (px0 >= clip_x0 && px0 < clip_x0 + row_w) {
+                                    uint32_t add = ((uint32_t)(x1_fp8 - x0_fp8) * step_cov) >> 8;
+                                    uint32_t sum = (uint32_t)cov_row[px0 - clip_x0] + add;
+                                    cov_row[px0 - clip_x0] = (sum > 255u) ? 255u : (uint8_t)sum;
+                                }
+                            } else {
+                                int32_t solid_start = px0 + 1;
+                                int32_t solid_end = px1 - 1;
+
+                                if (px0 >= clip_x0 && px0 < clip_x0 + row_w) {
+                                    uint32_t frac0 = (uint32_t)(256 - (x0_fp8 & 0xFF));
+                                    uint32_t add0 = (frac0 * step_cov) >> 8;
+                                    uint32_t sum0 = (uint32_t)cov_row[px0 - clip_x0] + add0;
+                                    cov_row[px0 - clip_x0] = (sum0 > 255u) ? 255u : (uint8_t)sum0;
+                                }
+                                if (px1 >= clip_x0 && px1 < clip_x0 + row_w) {
+                                    uint32_t frac1 = (uint32_t)(x1_fp8 & 0xFF);
+                                    uint32_t add1 = (frac1 * step_cov) >> 8;
+                                    uint32_t sum1 = (uint32_t)cov_row[px1 - clip_x0] + add1;
+                                    cov_row[px1 - clip_x0] = (sum1 > 255u) ? 255u : (uint8_t)sum1;
+                                }
+
+                                if (solid_start < clip_x0) {
+                                    solid_start = clip_x0;
+                                }
+                                if (solid_end > clip_x0 + row_w - 1) {
+                                    solid_end = clip_x0 + row_w - 1;
+                                }
+                                for (col = solid_start; col <= solid_end; ++col) {
+                                    uint32_t sum = (uint32_t)cov_row[col - clip_x0] + step_cov;
+                                    cov_row[col - clip_x0] = (sum > 255u) ? 255u : (uint8_t)sum;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for (col = 0; col < row_w; ++col) {
+            uint8_t c = cov_row[col];
+            if (c > 0u) {
+                /* Snap near-full 4x coverage (e.g. 4*63=252) cleanly to 255 */
+                if (c >= 252u) {
+                    c = 255u;
+                }
+                sol__plot_cov(surf, clip_x0 + col, y, color, c);
+            }
+        }
+    }
+}
+
+void sol_fill_polygon(sol_surface_t *surf, const sol_point_t *pts, size_t count,
+                      sol_fill_rule_t rule, sol_color_t color, sol_arena_t *scratch, bool aa) {
+    sol__poly_edge_t stack_edges[64];
+    sol__poly_hit_t stack_hits[64];
+    uint8_t stack_cov[512];
+    sol__poly_edge_t *edges = stack_edges;
+    sol__poly_hit_t *hits = stack_hits;
+    uint8_t *cov_row = stack_cov;
+    int32_t cov_cap = (int32_t)sizeof(stack_cov);
+    size_t mark = 0u;
+    size_t edge_count = 0u;
+    int32_t min_y = INT32_MAX;
+    int32_t max_y = INT32_MIN;
+    int32_t sub_scale = aa ? 4 : 1;
+    size_t i;
+
+    if (surf == NULL || surf->pixels == NULL || pts == NULL || count < 3u ||
+        SOL_COLOR_A(color) == 0u || surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+
+    if (scratch != NULL) {
+        mark = sol_arena_mark(scratch);
+        edges = (sol__poly_edge_t *)sol_arena_calloc(scratch, count, sizeof(sol__poly_edge_t));
+        hits = (sol__poly_hit_t *)sol_arena_calloc(scratch, count, sizeof(sol__poly_hit_t));
+        cov_row = (uint8_t *)sol_arena_alloc(scratch, (size_t)surf->clip.w);
+        if (edges == NULL || hits == NULL || cov_row == NULL) {
+            sol_arena_rewind(scratch, mark);
+            return;
+        }
+        cov_cap = surf->clip.w;
+    } else if (count > 64u) {
+        return;
+    }
+
+    for (i = 0u; i < count; ++i) {
+        size_t next = (i + 1u == count) ? 0u : (i + 1u);
+        sol__add_edge(edges, &edge_count, pts[i].x, pts[i].y, pts[next].x, pts[next].y, sub_scale,
+                      &min_y, &max_y);
+    }
+
+    sol__rasterize_edges(surf, edges, edge_count, min_y, max_y, sub_scale, rule, color, hits,
+                         cov_row, cov_cap, aa);
+
+    if (scratch != NULL) {
+        sol_arena_rewind(scratch, mark);
+    }
+}
+
+void sol_fill_path(sol_surface_t *surf, const sol_path_t *path, sol_fill_rule_t rule,
+                   sol_color_t color, sol_arena_t *scratch, bool aa) {
+    size_t total_edges = 0u;
+    const sol_path_subpath_t *sub;
+    size_t mark;
+    sol__poly_edge_t *edges;
+    sol__poly_hit_t *hits;
+    uint8_t *cov_row;
+    size_t edge_count = 0u;
+    int32_t min_y = INT32_MAX;
+    int32_t max_y = INT32_MIN;
+    int32_t sub_scale = aa ? 4 : 1;
+
+    if (surf == NULL || surf->pixels == NULL || path == NULL || scratch == NULL ||
+        SOL_COLOR_A(color) == 0u || surf->clip.w <= 0 || surf->clip.h <= 0) {
+        return;
+    }
+
+    for (sub = path->subpaths; sub != NULL; sub = sub->next) {
+        if (sub->point_count >= 3u) {
+            total_edges += sub->point_count;
+        }
+    }
+    if (total_edges < 3u) {
+        return;
+    }
+
+    mark = sol_arena_mark(scratch);
+    edges = (sol__poly_edge_t *)sol_arena_calloc(scratch, total_edges, sizeof(sol__poly_edge_t));
+    hits = (sol__poly_hit_t *)sol_arena_calloc(scratch, total_edges, sizeof(sol__poly_hit_t));
+    cov_row = (uint8_t *)sol_arena_alloc(scratch, (size_t)surf->clip.w);
+    if (edges == NULL || hits == NULL || cov_row == NULL) {
+        sol_arena_rewind(scratch, mark);
+        return;
+    }
+
+    for (sub = path->subpaths; sub != NULL; sub = sub->next) {
+        const sol_path_chunk_t *ch;
+        sol_point_t first_pt = SOL_POINT(0, 0);
+        sol_point_t prev_pt = SOL_POINT(0, 0);
+        bool has_first = false;
+        size_t i;
+
+        if (sub->point_count < 3u) {
+            continue;
+        }
+        for (ch = sub->head; ch != NULL; ch = ch->next) {
+            for (i = 0u; i < ch->count; ++i) {
+                sol_point_t pt = ch->pts[i];
+                if (!has_first) {
+                    first_pt = pt;
+                    prev_pt = pt;
+                    has_first = true;
+                } else {
+                    sol__add_edge(edges, &edge_count, prev_pt.x, prev_pt.y, pt.x, pt.y, sub_scale,
+                                  &min_y, &max_y);
+                    prev_pt = pt;
+                }
+            }
+        }
+        if (has_first) {
+            sol__add_edge(edges, &edge_count, prev_pt.x, prev_pt.y, first_pt.x, first_pt.y,
+                          sub_scale, &min_y, &max_y);
+        }
+    }
+
+    sol__rasterize_edges(surf, edges, edge_count, min_y, max_y, sub_scale, rule, color, hits,
+                         cov_row, surf->clip.w, aa);
+    sol_arena_rewind(scratch, mark);
+}
+
+/* ============================================================================
+ * Stroke Expander (Miter / Bevel / Round Joins + Butt / Round / Square Caps)
+ * ============================================================================ */
+
+SOL_PRIVATE sol_point_t sol__unit_normal_fp12(sol_point_t a, sol_point_t b, int64_t half_w_fp8) {
+    int64_t dx = (int64_t)b.x - (int64_t)a.x;
+    int64_t dy = (int64_t)b.y - (int64_t)a.y;
+    int64_t len2 = dx * dx + dy * dy;
+    uint32_t len_fp8;
+
+    if (len2 == 0) {
+        return SOL_POINT(0, 0);
+    }
+    len_fp8 = sol__isqrt64((uint64_t)len2 << 16);
+    if (len_fp8 == 0u) {
+        return SOL_POINT(0, 0);
+    }
+
+    /* Left-hand normal (-dy, dx) scaled by half_w */
+    {
+        int64_t nx = (-dy * half_w_fp8) / (int64_t)len_fp8;
+        int64_t ny = (dx * half_w_fp8) / (int64_t)len_fp8;
+        return SOL_POINT((int32_t)nx, (int32_t)ny);
+    }
+}
+
+SOL_PRIVATE void sol__emit_round_arc(sol_path_t *dst, sol_point_t center, sol_point_t n_from,
+                                     sol_point_t n_to, int32_t half_w, bool ccw) {
+    int64_t cross = (int64_t)n_from.x * (int64_t)n_to.y - (int64_t)n_from.y * (int64_t)n_to.x;
+    int32_t steps = SOL_MIN(12, SOL_MAX(4, half_w / 2));
+    int32_t i;
+
+    if ((ccw && cross >= 0) || (!ccw && cross <= 0)) {
+        sol_path_line_to(dst, center.x + n_to.x, center.y + n_to.y);
+        return;
+    }
+
+    for (i = 1; i < steps; ++i) {
+        /* Interpolate vector and re-normalize to half_w */
+        int64_t vx = (int64_t)n_from.x * (steps - i) + (int64_t)n_to.x * i;
+        int64_t vy = (int64_t)n_from.y * (steps - i) + (int64_t)n_to.y * i;
+        uint32_t vlen = sol__isqrt64((uint64_t)(vx * vx + vy * vy));
+        if (vlen > 0u) {
+            int32_t px = center.x + (int32_t)((vx * half_w) / (int64_t)vlen);
+            int32_t py = center.y + (int32_t)((vy * half_w) / (int64_t)vlen);
+            sol_path_line_to(dst, px, py);
+        }
+    }
+    sol_path_line_to(dst, center.x + n_to.x, center.y + n_to.y);
+}
+
+SOL_PRIVATE void sol__emit_join_side(sol_path_t *dst, sol_point_t pt, sol_point_t n_in,
+                                     sol_point_t n_out, int32_t half_w, sol_line_join_t join,
+                                     bool outer_side) {
+    if (!outer_side || join == SOL_JOIN_BEVEL) {
+        sol_path_line_to(dst, pt.x + n_in.x, pt.y + n_in.y);
+        sol_path_line_to(dst, pt.x + n_out.x, pt.y + n_out.y);
+        return;
+    }
+
+    if (join == SOL_JOIN_ROUND) {
+        sol_path_line_to(dst, pt.x + n_in.x, pt.y + n_in.y);
+        {
+            int64_t cross = (int64_t)n_in.x * (int64_t)n_out.y - (int64_t)n_in.y * (int64_t)n_out.x;
+            sol__emit_round_arc(dst, pt, n_in, n_out, half_w, cross < 0);
+        }
+        return;
+    }
+
+    /* SOL_JOIN_MITER: intersect offset edges with 4x half_w miter limit */
+    {
+        int64_t denom = (int64_t)n_in.x * (int64_t)n_out.y - (int64_t)n_in.y * (int64_t)n_out.x;
+        int64_t hw2 = (int64_t)half_w * (int64_t)half_w;
+        int64_t dot = (int64_t)n_in.x * (int64_t)n_out.x + (int64_t)n_in.y * (int64_t)n_out.y;
+
+        if (denom != 0 && (hw2 + dot) > 0) {
+            int64_t mx = (int64_t)n_in.x + (int64_t)n_out.x;
+            int64_t my = (int64_t)n_in.y + (int64_t)n_out.y;
+            int64_t m2 = mx * mx + my * my;
+            if (m2 > 0) {
+                /* Miter vector = ((2 * hw^2) / (hw^2 + dot)) * ((n_in + n_out)/2) */
+                int64_t scale_den = hw2 + dot;
+                int64_t vx = (hw2 * mx) / scale_den;
+                int64_t vy = (hw2 * my) / scale_den;
+                if ((vx * vx + vy * vy) <= (16 * hw2)) {
+                    sol_path_line_to(dst, pt.x + (int32_t)vx, pt.y + (int32_t)vy);
+                    return;
+                }
+            }
+        }
+        sol_path_line_to(dst, pt.x + n_in.x, pt.y + n_in.y);
+        sol_path_line_to(dst, pt.x + n_out.x, pt.y + n_out.y);
+    }
+}
+
+void sol_stroke_path(sol_surface_t *surf, const sol_path_t *path, int32_t thickness,
+                     sol_line_cap_t cap, sol_line_join_t join, sol_color_t color,
+                     sol_arena_t *scratch) {
+    const sol_path_subpath_t *sub;
+    size_t mark;
+    sol_path_t stroke_poly;
+    int32_t half_w;
+
+    if (surf == NULL || surf->pixels == NULL || path == NULL || scratch == NULL || thickness <= 0 ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    if (thickness == 1) {
+        for (sub = path->subpaths; sub != NULL; sub = sub->next) {
+            const sol_path_chunk_t *ch;
+            sol_point_t first_pt = SOL_POINT(0, 0);
+            sol_point_t prev_pt = SOL_POINT(0, 0);
+            bool has_first = false;
+            size_t i;
+
+            for (ch = sub->head; ch != NULL; ch = ch->next) {
+                for (i = 0u; i < ch->count; ++i) {
+                    sol_point_t pt = ch->pts[i];
+                    if (!has_first) {
+                        first_pt = pt;
+                        prev_pt = pt;
+                        has_first = true;
+                    } else {
+                        sol_draw_line_aa(surf, prev_pt.x, prev_pt.y, pt.x, pt.y, color);
+                        prev_pt = pt;
+                    }
+                }
+            }
+            if (sub->closed && has_first && sub->point_count >= 2u) {
+                sol_draw_line_aa(surf, prev_pt.x, prev_pt.y, first_pt.x, first_pt.y, color);
+            }
+        }
+        return;
+    }
+
+    half_w = SOL_MAX(1, thickness / 2);
+    mark = sol_arena_mark(scratch);
+
+    for (sub = path->subpaths; sub != NULL; sub = sub->next) {
+        sol_point_t *pts;
+        sol_point_t *norms;
+        size_t n = 0u;
+        size_t seg_count;
+        size_t i;
+        const sol_path_chunk_t *ch;
+
+        if (sub->point_count < 2u) {
+            continue;
+        }
+
+        pts = (sol_point_t *)sol_arena_alloc(scratch, sub->point_count * sizeof(sol_point_t));
+        norms = (sol_point_t *)sol_arena_alloc(scratch, sub->point_count * sizeof(sol_point_t));
+        if (pts == NULL || norms == NULL) {
+            sol_arena_rewind(scratch, mark);
+            return;
+        }
+
+        for (ch = sub->head; ch != NULL; ch = ch->next) {
+            for (i = 0u; i < ch->count; ++i) {
+                pts[n++] = ch->pts[i];
+            }
+        }
+
+        seg_count = sub->closed ? n : (n - 1u);
+        for (i = 0u; i < seg_count; ++i) {
+            size_t nxt = (i + 1u == n) ? 0u : (i + 1u);
+            norms[i] = sol__unit_normal_fp12(pts[i], pts[nxt], (int64_t)half_w * 256);
+        }
+
+        sol_path_init(&stroke_poly, scratch);
+
+        if (sub->closed && n >= 3u) {
+            /* Outer/Left loop forward */
+            for (i = 0u; i < n; ++i) {
+                size_t prev_seg = (i == 0u) ? (n - 1u) : (i - 1u);
+                sol_point_t n_in = norms[prev_seg];
+                sol_point_t n_out = norms[i];
+                int64_t turn =
+                    (int64_t)n_in.x * (int64_t)n_out.y - (int64_t)n_in.y * (int64_t)n_out.x;
+                if (i == 0u) {
+                    sol_path_move_to(&stroke_poly, pts[0].x + n_in.x, pts[0].y + n_in.y);
+                }
+                sol__emit_join_side(&stroke_poly, pts[i], n_in, n_out, half_w, join, turn < 0);
+            }
+            sol_path_close(&stroke_poly);
+
+            /* Inner/Right loop backward */
+            for (i = n; i > 0u; --i) {
+                size_t idx = i - 1u;
+                size_t prev_seg = (idx == 0u) ? (n - 1u) : (idx - 1u);
+                sol_point_t n_in = SOL_POINT(-norms[idx].x, -norms[idx].y);
+                sol_point_t n_out = SOL_POINT(-norms[prev_seg].x, -norms[prev_seg].y);
+                int64_t turn =
+                    (int64_t)n_in.x * (int64_t)n_out.y - (int64_t)n_in.y * (int64_t)n_out.x;
+                if (i == n) {
+                    sol_path_move_to(&stroke_poly, pts[idx].x + n_in.x, pts[idx].y + n_in.y);
+                }
+                sol__emit_join_side(&stroke_poly, pts[idx], n_in, n_out, half_w, join, turn < 0);
+            }
+            sol_path_close(&stroke_poly);
+        } else {
+            /* Open polyline: start cap -> forward left -> end cap -> backward right */
+            sol_point_t n0 = norms[0];
+            sol_point_t n_last = norms[seg_count - 1u];
+
+            if (cap == SOL_CAP_SQUARE) {
+                sol_point_t back = SOL_POINT(n0.y, -n0.x);
+                sol_path_move_to(&stroke_poly, pts[0].x + n0.x + back.x, pts[0].y + n0.y + back.y);
+            } else {
+                sol_path_move_to(&stroke_poly, pts[0].x + n0.x, pts[0].y + n0.y);
+            }
+
+            for (i = 1u; i + 1u < n; ++i) {
+                sol_point_t n_in = norms[i - 1u];
+                sol_point_t n_out = norms[i];
+                int64_t turn =
+                    (int64_t)n_in.x * (int64_t)n_out.y - (int64_t)n_in.y * (int64_t)n_out.x;
+                sol__emit_join_side(&stroke_poly, pts[i], n_in, n_out, half_w, join, turn < 0);
+            }
+
+            if (cap == SOL_CAP_SQUARE) {
+                sol_point_t fwd = SOL_POINT(-n_last.y, n_last.x);
+                sol_path_line_to(&stroke_poly, pts[n - 1u].x + n_last.x + fwd.x,
+                                 pts[n - 1u].y + n_last.y + fwd.y);
+                sol_path_line_to(&stroke_poly, pts[n - 1u].x - n_last.x + fwd.x,
+                                 pts[n - 1u].y - n_last.y + fwd.y);
+            } else if (cap == SOL_CAP_ROUND) {
+                sol_path_line_to(&stroke_poly, pts[n - 1u].x + n_last.x, pts[n - 1u].y + n_last.y);
+                sol__emit_round_arc(&stroke_poly, pts[n - 1u], n_last,
+                                    SOL_POINT(-n_last.x, -n_last.y), half_w, false);
+            } else {
+                sol_path_line_to(&stroke_poly, pts[n - 1u].x + n_last.x, pts[n - 1u].y + n_last.y);
+                sol_path_line_to(&stroke_poly, pts[n - 1u].x - n_last.x, pts[n - 1u].y - n_last.y);
+            }
+
+            for (i = n - 1u; i > 1u; --i) {
+                size_t idx = i - 1u;
+                sol_point_t n_in = SOL_POINT(-norms[idx].x, -norms[idx].y);
+                sol_point_t n_out = SOL_POINT(-norms[idx - 1u].x, -norms[idx - 1u].y);
+                int64_t turn =
+                    (int64_t)n_in.x * (int64_t)n_out.y - (int64_t)n_in.y * (int64_t)n_out.x;
+                sol__emit_join_side(&stroke_poly, pts[idx], n_in, n_out, half_w, join, turn < 0);
+            }
+
+            if (cap == SOL_CAP_SQUARE) {
+                sol_point_t back = SOL_POINT(n0.y, -n0.x);
+                sol_path_line_to(&stroke_poly, pts[0].x - n0.x + back.x, pts[0].y - n0.y + back.y);
+            } else if (cap == SOL_CAP_ROUND) {
+                sol_path_line_to(&stroke_poly, pts[0].x - n0.x, pts[0].y - n0.y);
+                sol__emit_round_arc(&stroke_poly, pts[0], SOL_POINT(-n0.x, -n0.y), n0, half_w,
+                                    false);
+            } else {
+                sol_path_line_to(&stroke_poly, pts[0].x - n0.x, pts[0].y - n0.y);
+            }
+            sol_path_close(&stroke_poly);
+        }
+
+        sol_fill_path(surf, &stroke_poly, SOL_FILL_NON_ZERO, color, scratch, true);
+        sol_arena_rewind(scratch, mark);
+    }
+}
+/* === END sol_path.c === */
+
+/* === BEGIN sol_blit.c === */
+
+sol_mat2x3_t sol_mat2x3_identity(void) {
+    sol_mat2x3_t mat = {{SOL_FX16_ONE, 0, 0, 0, SOL_FX16_ONE, 0}};
+    return mat;
+}
+
+sol_mat2x3_t sol_mat2x3_translate(int32_t tx, int32_t ty) {
+    sol_mat2x3_t mat = {
+        {SOL_FX16_ONE, 0, SOL_FX16_FROM_INT(tx), 0, SOL_FX16_ONE, SOL_FX16_FROM_INT(ty)}};
+    return mat;
+}
+
+sol_mat2x3_t sol_mat2x3_scale_fp16(int32_t sx_fp16, int32_t sy_fp16) {
+    sol_mat2x3_t mat = {{sx_fp16, 0, 0, 0, sy_fp16, 0}};
+    return mat;
+}
+
+sol_mat2x3_t sol_mat2x3_rotate_deg(int32_t deg) {
+    int32_t c = sol__cos_deg_fp16(deg);
+    int32_t s = sol__sin_deg_fp16(deg);
+    sol_mat2x3_t mat = {{c, -s, 0, s, c, 0}};
+    return mat;
+}
+
+sol_mat2x3_t sol_mat2x3_mul(sol_mat2x3_t a, sol_mat2x3_t b) {
+    sol_mat2x3_t res;
+    res.m[0] = sol__fx16_mul(a.m[0], b.m[0]) + sol__fx16_mul(a.m[1], b.m[3]);
+    res.m[1] = sol__fx16_mul(a.m[0], b.m[1]) + sol__fx16_mul(a.m[1], b.m[4]);
+    res.m[2] = sol__fx16_mul(a.m[0], b.m[2]) + sol__fx16_mul(a.m[1], b.m[5]) + a.m[2];
+    res.m[3] = sol__fx16_mul(a.m[3], b.m[0]) + sol__fx16_mul(a.m[4], b.m[3]);
+    res.m[4] = sol__fx16_mul(a.m[3], b.m[1]) + sol__fx16_mul(a.m[4], b.m[4]);
+    res.m[5] = sol__fx16_mul(a.m[3], b.m[2]) + sol__fx16_mul(a.m[4], b.m[5]) + a.m[5];
+    return res;
+}
+
+SOL_PRIVATE bool sol__clip_blit_rects(const sol_surface_t *dst, int32_t *dx, int32_t *dy,
+                                      const sol_surface_t *src, sol_rect_t *sr) {
+    sol_rect_t src_bounds;
+    sol_rect_t dst_bounds;
+
+    if (dst == NULL || dst->pixels == NULL || src == NULL || src->pixels == NULL) {
+        return false;
+    }
+    if (dst->clip.w <= 0 || dst->clip.h <= 0 || src->width <= 0 || src->height <= 0) {
+        return false;
+    }
+
+    src_bounds = SOL_RECT(0, 0, src->width, src->height);
+    {
+        sol_rect_t clipped_src = sol_rect_intersect(src_bounds, *sr);
+        if (clipped_src.w <= 0 || clipped_src.h <= 0) {
+            return false;
+        }
+        *dx += clipped_src.x - sr->x;
+        *dy += clipped_src.y - sr->y;
+        *sr = clipped_src;
+    }
+
+    dst_bounds = SOL_RECT(*dx, *dy, sr->w, sr->h);
+    {
+        sol_rect_t clipped_dst = sol_rect_intersect(dst->clip, dst_bounds);
+        if (clipped_dst.w <= 0 || clipped_dst.h <= 0) {
+            return false;
+        }
+        sr->x += clipped_dst.x - *dx;
+        sr->y += clipped_dst.y - *dy;
+        sr->w = clipped_dst.w;
+        sr->h = clipped_dst.h;
+        *dx = clipped_dst.x;
+        *dy = clipped_dst.y;
+    }
+
+    return true;
+}
+
+void sol_blit(sol_surface_t *dst, int32_t dx, int32_t dy, const sol_surface_t *src) {
+    if (src == NULL) {
+        return;
+    }
+    sol_blit_rect(dst, dx, dy, src, SOL_RECT(0, 0, src->width, src->height), SOL_BLEND_SRC_OVER);
+}
+
+void sol_blit_rect(sol_surface_t *dst, int32_t dx, int32_t dy, const sol_surface_t *src,
+                   sol_rect_t src_rect, sol_blend_mode_t mode) {
+    int32_t row;
+    int32_t col;
+    bool reverse_y;
+    bool same_buf;
+
+    if (!sol__clip_blit_rects(dst, &dx, &dy, src, &src_rect)) {
+        return;
+    }
+
+    same_buf = ((const void *)dst->pixels == (const void *)src->pixels);
+    reverse_y = same_buf && (dy > src_rect.y);
+
+    for (row = 0; row < src_rect.h; ++row) {
+        int32_t r = reverse_y ? (src_rect.h - 1 - row) : row;
+        uint32_t *d_row = dst->pixels + (size_t)(dy + r) * (size_t)dst->stride + (size_t)dx;
+        const uint32_t *s_row =
+            src->pixels + (size_t)(src_rect.y + r) * (size_t)src->stride + (size_t)src_rect.x;
+
+        if (mode == SOL_BLEND_NONE) {
+            if (same_buf) {
+                SOL_MEMMOVE(d_row, s_row, (size_t)src_rect.w * sizeof(uint32_t));
+            } else {
+                SOL_MEMCPY(d_row, s_row, (size_t)src_rect.w * sizeof(uint32_t));
+            }
+        } else if (mode == SOL_BLEND_SRC_OVER) {
+            if (same_buf && dy == src_rect.y && dx > src_rect.x) {
+                for (col = src_rect.w - 1; col >= 0; --col) {
+                    d_row[col] = sol__blend_argb_fast(d_row[col], s_row[col]);
+                }
+            } else {
+                sol__simd_blit_over(d_row, s_row, src_rect.w);
+            }
+        } else {
+            if (same_buf && dy == src_rect.y && dx > src_rect.x) {
+                for (col = src_rect.w - 1; col >= 0; --col) {
+                    d_row[col] = sol_color_blend_mode(d_row[col], s_row[col], mode);
+                }
+            } else {
+                for (col = 0; col < src_rect.w; ++col) {
+                    d_row[col] = sol_color_blend_mode(d_row[col], s_row[col], mode);
+                }
+            }
+        }
+    }
+}
+
+void sol_blit_tinted(sol_surface_t *dst, int32_t dx, int32_t dy, const sol_surface_t *src,
+                     sol_rect_t src_rect, sol_color_t tint) {
+    uint32_t ta = SOL_COLOR_A(tint);
+    uint32_t tr = SOL_COLOR_R(tint);
+    uint32_t tg = SOL_COLOR_G(tint);
+    uint32_t tb = SOL_COLOR_B(tint);
+    int32_t row;
+    int32_t col;
+
+    if (ta == 0u) {
+        return;
+    }
+    if (tint == SOL_COLOR_WHITE) {
+        sol_blit_rect(dst, dx, dy, src, src_rect, SOL_BLEND_SRC_OVER);
+        return;
+    }
+    if (!sol__clip_blit_rects(dst, &dx, &dy, src, &src_rect)) {
+        return;
+    }
+
+    for (row = 0; row < src_rect.h; ++row) {
+        uint32_t *d_row = dst->pixels + (size_t)(dy + row) * (size_t)dst->stride + (size_t)dx;
+        const uint32_t *s_row =
+            src->pixels + (size_t)(src_rect.y + row) * (size_t)src->stride + (size_t)src_rect.x;
+
+        for (col = 0; col < src_rect.w; ++col) {
+            uint32_t c = s_row[col];
+            uint32_t a = sol__div255((uint32_t)SOL_COLOR_A(c) * ta);
+            if (a == 0u) {
+                continue;
+            }
+            uint32_t r = sol__div255((uint32_t)SOL_COLOR_R(c) * tr);
+            uint32_t g = sol__div255((uint32_t)SOL_COLOR_G(c) * tg);
+            uint32_t b = sol__div255((uint32_t)SOL_COLOR_B(c) * tb);
+            d_row[col] = sol__blend_argb_fast(d_row[col], SOL_ARGB(a, r, g, b));
+        }
+    }
+}
+
+void sol_blit_alpha_mask(sol_surface_t *dst, int32_t dx, int32_t dy, const uint8_t *mask,
+                         int32_t mask_w, int32_t mask_h, int32_t mask_stride, sol_rect_t src_rect,
+                         sol_color_t color) {
+    sol_rect_t sr;
+    sol_rect_t dr;
+    uint32_t sa = SOL_COLOR_A(color);
+    uint32_t rgb = color & 0x00FFFFFFu;
+    int32_t row;
+    int32_t col;
+
+    if (dst == NULL || dst->pixels == NULL || mask == NULL || mask_w <= 0 || mask_h <= 0 ||
+        mask_stride < mask_w || sa == 0u || dst->clip.w <= 0 || dst->clip.h <= 0) {
+        return;
+    }
+
+    sr = sol_rect_intersect(SOL_RECT(0, 0, mask_w, mask_h), src_rect);
+    if (sr.w <= 0 || sr.h <= 0) {
+        return;
+    }
+    dx += sr.x - src_rect.x;
+    dy += sr.y - src_rect.y;
+
+    dr = sol_rect_intersect(dst->clip, SOL_RECT(dx, dy, sr.w, sr.h));
+    if (dr.w <= 0 || dr.h <= 0) {
+        return;
+    }
+    sr.x += dr.x - dx;
+    sr.y += dr.y - dy;
+
+    for (row = 0; row < dr.h; ++row) {
+        uint32_t *d_row = dst->pixels + (size_t)(dr.y + row) * (size_t)dst->stride + (size_t)dr.x;
+        const uint8_t *m_row = mask + (size_t)(sr.y + row) * (size_t)mask_stride + (size_t)sr.x;
+
+        for (col = 0; col < dr.w; ++col) {
+            uint8_t cov = m_row[col];
+            if (cov == 0u) {
+                continue;
+            }
+            if (cov == 255u) {
+                d_row[col] = sol__blend_argb_fast(d_row[col], color);
+            } else {
+                uint32_t a = sol__div255(sa * (uint32_t)cov);
+                if (a > 0u) {
+                    d_row[col] = sol__blend_argb_fast(d_row[col], rgb | (a << 24));
+                }
+            }
+        }
+    }
+}
+
+SOL_PRIVATE sol_color_t sol__sample_bilinear(const sol_surface_t *src, sol_rect_t sr,
+                                             int64_t sx_fp16, int64_t sy_fp16) {
+    int32_t x0 = (int32_t)(sx_fp16 >> 16);
+    int32_t y0 = (int32_t)(sy_fp16 >> 16);
+    int32_t x1 = x0 + 1;
+    int32_t y1 = y0 + 1;
+    int32_t max_x = sr.x + sr.w - 1;
+    int32_t max_y = sr.y + sr.h - 1;
+
+    if (x0 < sr.x) {
+        x0 = sr.x;
+    }
+    if (x1 > max_x) {
+        x1 = max_x;
+    }
+    if (y0 < sr.y) {
+        y0 = sr.y;
+    }
+    if (y1 > max_y) {
+        y1 = max_y;
+    }
+
+    {
+        sol_color_t p00 =
+            sol_color_premul(src->pixels[(size_t)y0 * (size_t)src->stride + (size_t)x0]);
+        sol_color_t p10 =
+            sol_color_premul(src->pixels[(size_t)y0 * (size_t)src->stride + (size_t)x1]);
+        sol_color_t p01 =
+            sol_color_premul(src->pixels[(size_t)y1 * (size_t)src->stride + (size_t)x0]);
+        sol_color_t p11 =
+            sol_color_premul(src->pixels[(size_t)y1 * (size_t)src->stride + (size_t)x1]);
+        uint32_t fx = (uint32_t)((sx_fp16 >> 8) & 0xFF);
+        uint32_t fy = (uint32_t)((sy_fp16 >> 8) & 0xFF);
+        uint32_t ifx = 256u - fx;
+        uint32_t ify = 256u - fy;
+        uint32_t w00 = ifx * ify;
+        uint32_t w10 = fx * ify;
+        uint32_t w01 = ifx * fy;
+        uint32_t w11 = fx * fy;
+
+        uint32_t a =
+            ((uint32_t)SOL_COLOR_A(p00) * w00 + (uint32_t)SOL_COLOR_A(p10) * w10 +
+             (uint32_t)SOL_COLOR_A(p01) * w01 + (uint32_t)SOL_COLOR_A(p11) * w11 + 32768u) >>
+            16;
+        uint32_t r =
+            ((uint32_t)SOL_COLOR_R(p00) * w00 + (uint32_t)SOL_COLOR_R(p10) * w10 +
+             (uint32_t)SOL_COLOR_R(p01) * w01 + (uint32_t)SOL_COLOR_R(p11) * w11 + 32768u) >>
+            16;
+        uint32_t g =
+            ((uint32_t)SOL_COLOR_G(p00) * w00 + (uint32_t)SOL_COLOR_G(p10) * w10 +
+             (uint32_t)SOL_COLOR_G(p01) * w01 + (uint32_t)SOL_COLOR_G(p11) * w11 + 32768u) >>
+            16;
+        uint32_t b =
+            ((uint32_t)SOL_COLOR_B(p00) * w00 + (uint32_t)SOL_COLOR_B(p10) * w10 +
+             (uint32_t)SOL_COLOR_B(p01) * w01 + (uint32_t)SOL_COLOR_B(p11) * w11 + 32768u) >>
+            16;
+
+        return sol_color_unpremul(SOL_ARGB((a > 255u) ? 255u : a, (r > 255u) ? 255u : r,
+                                           (g > 255u) ? 255u : g, (b > 255u) ? 255u : b));
+    }
+}
+
+void sol_blit_scaled(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_t *src,
+                     sol_rect_t src_rect, bool bilinear, sol_blend_mode_t mode) {
+    sol_rect_t sr;
+    sol_rect_t dr;
+    int32_t row;
+    int32_t col;
+
+    if (dst == NULL || dst->pixels == NULL || src == NULL || src->pixels == NULL) {
+        return;
+    }
+    if (dst_rect.w <= 0 || dst_rect.h <= 0 || src->width <= 0 || src->height <= 0) {
+        return;
+    }
+
+    sr = sol_rect_intersect(SOL_RECT(0, 0, src->width, src->height), src_rect);
+    if (sr.w <= 0 || sr.h <= 0) {
+        return;
+    }
+
+    dr = sol_rect_intersect(dst->clip, dst_rect);
+    if (dr.w <= 0 || dr.h <= 0) {
+        return;
+    }
+
+    if (dst_rect.w == sr.w && dst_rect.h == sr.h) {
+        sol_blit_rect(dst, dst_rect.x, dst_rect.y, src, sr, mode);
+        return;
+    }
+
+    if (!bilinear || sr.w == 1 || sr.h == 1) {
+        int64_t step_x = ((int64_t)sr.w << 16) / (int64_t)dst_rect.w;
+        int64_t step_y = ((int64_t)sr.h << 16) / (int64_t)dst_rect.h;
+        int64_t sy_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * step_y;
+        int64_t sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * step_x;
+
+        for (row = dr.y; row < dr.y + dr.h; ++row) {
+            int32_t sy = (int32_t)(sy_fp16 >> 16);
+            const uint32_t *s_row = src->pixels + (size_t)sy * (size_t)src->stride;
+            uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+            int64_t sx_fp16 = sx0_fp16;
+
+            if (mode == SOL_BLEND_NONE) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = s_row[sx_fp16 >> 16];
+                    sx_fp16 += step_x;
+                }
+            } else if (mode == SOL_BLEND_SRC_OVER) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__blend_argb_fast(d_row[col], s_row[sx_fp16 >> 16]);
+                    sx_fp16 += step_x;
+                }
+            } else {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol_color_blend_mode(d_row[col], s_row[sx_fp16 >> 16], mode);
+                    sx_fp16 += step_x;
+                }
+            }
+            sy_fp16 += step_y;
+        }
+    } else {
+        int64_t step_x =
+            ((int64_t)(sr.w - 1) << 16) / (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
+        int64_t step_y =
+            ((int64_t)(sr.h - 1) << 16) / (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
+        int64_t sy_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * step_y;
+        int64_t sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * step_x;
+
+        for (row = dr.y; row < dr.y + dr.h; ++row) {
+            uint32_t *d_row = dst->pixels + (size_t)row * (size_t)dst->stride;
+            int64_t sx_fp16 = sx0_fp16;
+
+            if (mode == SOL_BLEND_NONE) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__sample_bilinear(src, sr, sx_fp16, sy_fp16);
+                    sx_fp16 += step_x;
+                }
+            } else if (mode == SOL_BLEND_SRC_OVER) {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol__blend_argb_fast(
+                        d_row[col], sol__sample_bilinear(src, sr, sx_fp16, sy_fp16));
+                    sx_fp16 += step_x;
+                }
+            } else {
+                for (col = dr.x; col < dr.x + dr.w; ++col) {
+                    d_row[col] = sol_color_blend_mode(
+                        d_row[col], sol__sample_bilinear(src, sr, sx_fp16, sy_fp16), mode);
+                    sx_fp16 += step_x;
+                }
+            }
+            sy_fp16 += step_y;
+        }
+    }
+}
+
+void sol_blit_9slice(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_t *src,
+                     sol_rect_t src_rect, sol_9slice_t margins, bool bilinear,
+                     sol_blend_mode_t mode) {
+    sol_rect_t sr;
+    int32_t sl;
+    int32_t st;
+    int32_t sr_m;
+    int32_t sb;
+    int32_t dl;
+    int32_t dt;
+    int32_t dr_m;
+    int32_t db;
+    int32_t sx[4];
+    int32_t sy[4];
+    int32_t dx[4];
+    int32_t dy[4];
+    int row_idx;
+    int col_idx;
+
+    if (dst == NULL || src == NULL || dst_rect.w <= 0 || dst_rect.h <= 0) {
+        return;
+    }
+
+    sr = sol_rect_intersect(SOL_RECT(0, 0, src->width, src->height), src_rect);
+    if (sr.w <= 0 || sr.h <= 0) {
+        return;
+    }
+
+    sl = SOL_MAX(0, margins.left);
+    st = SOL_MAX(0, margins.top);
+    sr_m = SOL_MAX(0, margins.right);
+    sb = SOL_MAX(0, margins.bottom);
+
+    if (sl + sr_m > sr.w) {
+        int32_t sum = sl + sr_m;
+        sl = (int32_t)(((int64_t)sl * sr.w) / sum);
+        sr_m = sr.w - sl;
+    }
+    if (st + sb > sr.h) {
+        int32_t sum = st + sb;
+        st = (int32_t)(((int64_t)st * sr.h) / sum);
+        sb = sr.h - st;
+    }
+
+    dl = sl;
+    dr_m = sr_m;
+    dt = st;
+    db = sb;
+    if (dl + dr_m > dst_rect.w) {
+        int32_t sum = dl + dr_m;
+        dl = (int32_t)(((int64_t)dl * dst_rect.w) / sum);
+        dr_m = dst_rect.w - dl;
+    }
+    if (dt + db > dst_rect.h) {
+        int32_t sum = dt + db;
+        dt = (int32_t)(((int64_t)dt * dst_rect.h) / sum);
+        db = dst_rect.h - dt;
+    }
+
+    sx[0] = sr.x;
+    sx[1] = sr.x + sl;
+    sx[2] = sr.x + sr.w - sr_m;
+    sx[3] = sr.x + sr.w;
+
+    sy[0] = sr.y;
+    sy[1] = sr.y + st;
+    sy[2] = sr.y + sr.h - sb;
+    sy[3] = sr.y + sr.h;
+
+    dx[0] = dst_rect.x;
+    dx[1] = dst_rect.x + dl;
+    dx[2] = dst_rect.x + dst_rect.w - dr_m;
+    dx[3] = dst_rect.x + dst_rect.w;
+
+    dy[0] = dst_rect.y;
+    dy[1] = dst_rect.y + dt;
+    dy[2] = dst_rect.y + dst_rect.h - db;
+    dy[3] = dst_rect.y + dst_rect.h;
+
+    for (row_idx = 0; row_idx < 3; ++row_idx) {
+        int32_t sh = sy[row_idx + 1] - sy[row_idx];
+        int32_t dh = dy[row_idx + 1] - dy[row_idx];
+        if (sh <= 0 || dh <= 0) {
+            continue;
+        }
+        for (col_idx = 0; col_idx < 3; ++col_idx) {
+            int32_t sw = sx[col_idx + 1] - sx[col_idx];
+            int32_t dw = dx[col_idx + 1] - dx[col_idx];
+            if (sw <= 0 || dw <= 0) {
+                continue;
+            }
+            sol_blit_scaled(dst, SOL_RECT(dx[col_idx], dy[row_idx], dw, dh), src,
+                            SOL_RECT(sx[col_idx], sy[row_idx], sw, sh), bilinear, mode);
+        }
+    }
+}
+
+void sol_blit_transformed(sol_surface_t *dst, const sol_surface_t *src, sol_rect_t src_rect,
+                          sol_mat2x3_t transform, bool bilinear, sol_blend_mode_t mode) {
+    sol_rect_t sr;
+    int64_t det_fp16;
+    int64_t min_x = INT64_MAX;
+    int64_t min_y = INT64_MAX;
+    int64_t max_x = INT64_MIN;
+    int64_t max_y = INT64_MIN;
+    sol_rect_t bbox;
+
+    if (dst == NULL || dst->pixels == NULL || src == NULL || src->pixels == NULL) {
+        return;
+    }
+
+    sr = sol_rect_intersect(SOL_RECT(0, 0, src->width, src->height), src_rect);
+    if (sr.w <= 0 || sr.h <= 0 || dst->clip.w <= 0 || dst->clip.h <= 0) {
+        return;
+    }
+
+    /* Determinant of 2x2 part scaled by 2^16: (a*d - b*c) >> 16 */
+    det_fp16 = ((int64_t)transform.m[0] * (int64_t)transform.m[4] -
+                (int64_t)transform.m[1] * (int64_t)transform.m[3]) >>
+               16;
+    if (det_fp16 == 0) {
+        return;
+    }
+
+    /* Transform 4 source corners [0..sr.w, 0..sr.h] in local space */
+    {
+        int32_t cx[4];
+        int32_t cy[4];
+        int i;
+
+        cx[0] = 0;
+        cy[0] = 0;
+        cx[1] = sr.w;
+        cy[1] = 0;
+        cx[2] = sr.w;
+        cy[2] = sr.h;
+        cx[3] = 0;
+        cy[3] = sr.h;
+
+        for (i = 0; i < 4; ++i) {
+            int64_t tx = ((int64_t)transform.m[0] * cx[i] + (int64_t)transform.m[1] * cy[i] +
+                          transform.m[2]) >>
+                         16;
+            int64_t ty = ((int64_t)transform.m[3] * cx[i] + (int64_t)transform.m[4] * cy[i] +
+                          transform.m[5]) >>
+                         16;
+            if (tx < min_x) {
+                min_x = tx;
+            }
+            if (ty < min_y) {
+                min_y = ty;
+            }
+            if (tx > max_x) {
+                max_x = tx;
+            }
+            if (ty > max_y) {
+                max_y = ty;
+            }
+        }
+    }
+
+    bbox = sol_rect_intersect(dst->clip,
+                              SOL_RECT((int32_t)(min_x - 1), (int32_t)(min_y - 1),
+                                       (int32_t)(max_x - min_x + 3), (int32_t)(max_y - min_y + 3)));
+    if (bbox.w <= 0 || bbox.h <= 0) {
+        return;
+    }
+
+    {
+        int64_t a = transform.m[0];
+        int64_t b = transform.m[1];
+        int64_t tx = transform.m[2];
+        int64_t c = transform.m[3];
+        int64_t d = transform.m[4];
+        int64_t ty = transform.m[5];
+        int32_t py;
+        int32_t px;
+
+        for (py = bbox.y; py < bbox.y + bbox.h; ++py) {
+            uint32_t *d_row = dst->pixels + (size_t)py * (size_t)dst->stride;
+            int64_t dy_fp16 = ((int64_t)py << 16) - ty;
+
+            for (px = bbox.x; px < bbox.x + bbox.w; ++px) {
+                int64_t dx_fp16 = ((int64_t)px << 16) - tx;
+                int64_t sx_fp16 = (d * dx_fp16 - b * dy_fp16) / det_fp16;
+                int64_t sy_fp16 = (a * dy_fp16 - c * dx_fp16) / det_fp16;
+
+                if (sx_fp16 < 0 || sy_fp16 < 0 || sx_fp16 >= ((int64_t)sr.w << 16) ||
+                    sy_fp16 >= ((int64_t)sr.h << 16)) {
+                    continue;
+                }
+
+                if (!bilinear) {
+                    int32_t ix = sr.x + (int32_t)(sx_fp16 >> 16);
+                    int32_t iy = sr.y + (int32_t)(sy_fp16 >> 16);
+                    sol_color_t sc = src->pixels[(size_t)iy * (size_t)src->stride + (size_t)ix];
+                    d_row[px] = sol_color_blend_mode(d_row[px], sc, mode);
+                } else {
+                    sol_color_t sc = sol__sample_bilinear(src, sr, ((int64_t)sr.x << 16) + sx_fp16,
+                                                          ((int64_t)sr.y << 16) + sy_fp16);
+                    d_row[px] = sol_color_blend_mode(d_row[px], sc, mode);
+                }
+            }
+        }
+    }
+}
+
+void sol_surface_flip_h(sol_surface_t *surf) {
+    int32_t row;
+    int32_t col;
+
+    if (surf == NULL || surf->pixels == NULL || surf->width <= 1 || surf->height <= 0) {
+        return;
+    }
+
+    for (row = 0; row < surf->height; ++row) {
+        uint32_t *line = surf->pixels + (size_t)row * (size_t)surf->stride;
+        for (col = 0; col < surf->width / 2; ++col) {
+            int32_t opp = surf->width - 1 - col;
+            uint32_t tmp = line[col];
+            line[col] = line[opp];
+            line[opp] = tmp;
+        }
+    }
+}
+
+void sol_surface_flip_v(sol_surface_t *surf) {
+    int32_t row;
+    int32_t col;
+
+    if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 1) {
+        return;
+    }
+
+    for (row = 0; row < surf->height / 2; ++row) {
+        int32_t opp = surf->height - 1 - row;
+        uint32_t *top = surf->pixels + (size_t)row * (size_t)surf->stride;
+        uint32_t *bot = surf->pixels + (size_t)opp * (size_t)surf->stride;
+        for (col = 0; col < surf->width; ++col) {
+            uint32_t tmp = top[col];
+            top[col] = bot[col];
+            bot[col] = tmp;
+        }
+    }
+}
+
+sol_status_t sol_surface_rotate_90(sol_surface_t *dst, const sol_surface_t *src, int32_t cw_turns) {
+    int32_t turns;
+    int32_t y;
+    int32_t x;
+
+    if (dst == NULL || dst->pixels == NULL || src == NULL || src->pixels == NULL || dst == src) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    turns = cw_turns & 3;
+    if (turns == 0 || turns == 2) {
+        if (dst->width != src->width || dst->height != src->height) {
+            return SOL_ERR_INVALID_ARG;
+        }
+    } else {
+        if (dst->width != src->height || dst->height != src->width) {
+            return SOL_ERR_INVALID_ARG;
+        }
+    }
+
+    for (y = 0; y < src->height; ++y) {
+        for (x = 0; x < src->width; ++x) {
+            uint32_t px = src->pixels[(size_t)y * (size_t)src->stride + (size_t)x];
+            int32_t dx = x;
+            int32_t dy = y;
+
+            if (turns == 1) {
+                dx = src->height - 1 - y;
+                dy = x;
+            } else if (turns == 2) {
+                dx = src->width - 1 - x;
+                dy = src->height - 1 - y;
+            } else if (turns == 3) {
+                dx = y;
+                dy = src->width - 1 - x;
+            }
+            dst->pixels[(size_t)dy * (size_t)dst->stride + (size_t)dx] = px;
+        }
+    }
+
+    return SOL_OK;
+}
+/* === END sol_blit.c === */
+
+/* === BEGIN sol_image.c === */
+#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
+    #define _CRT_SECURE_NO_WARNINGS
+#endif
+
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+    #include <stdio.h>
+#endif
+
+#ifdef _WIN32
+    #include <wchar.h>
+#endif
+
+SOL_PRIVATE uint16_t sol__read_le16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+SOL_PRIVATE uint32_t sol__read_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+SOL_PRIVATE uint32_t sol__read_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+SOL_PRIVATE void sol__write_le16(uint8_t *p, uint16_t v) {
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+SOL_PRIVATE void sol__write_le32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+SOL_PRIVATE void sol__write_be32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)((v >> 24) & 0xFFu);
+    p[1] = (uint8_t)((v >> 16) & 0xFFu);
+    p[2] = (uint8_t)((v >> 8) & 0xFFu);
+    p[3] = (uint8_t)(v & 0xFFu);
+}
+
+uint32_t *sol__img_alloc_pixels(sol_image_t *img, int32_t w, int32_t h, sol_arena_t *arena) {
+    size_t count;
+    size_t bytes;
+    uint32_t *px;
+
+    if (img == NULL || w <= 0 || h <= 0 || w > SOL_IMG_MAX_DIM || h > SOL_IMG_MAX_DIM) {
+        return NULL;
+    }
+    if (sol__mul_overflow_sz((size_t)w, (size_t)h, &count) ||
+        sol__mul_overflow_sz(count, sizeof(uint32_t), &bytes)) {
+        return NULL;
+    }
+
+    if (arena != NULL) {
+        px = (uint32_t *)sol_arena_alloc_aligned(arena, bytes, 8u);
+        img->owns_memory = false;
+    } else {
+        px = (uint32_t *)SOL_MALLOC(bytes);
+        img->owns_memory = true;
+    }
+
+    if (px == NULL) {
+        img->pixels = NULL;
+        img->owns_memory = false;
+        return NULL;
+    }
+
+    img->pixels = px;
+    if (sol_surface_init(&img->surface, px, w, h, w) != SOL_OK) {
+        if (img->owns_memory) {
+            SOL_FREE(px);
+        }
+        img->pixels = NULL;
+        img->owns_memory = false;
+        return NULL;
+    }
+    return px;
+}
+
+void *sol__tmp_alloc(size_t size, sol_arena_t *arena) {
+    if (size == 0u) {
+        return NULL;
+    }
+    if (arena != NULL) {
+        return sol_arena_alloc_aligned(arena, size, 8u);
+    }
+    return SOL_MALLOC(size);
+}
+
+void sol__tmp_free(void *ptr, const sol_arena_t *arena) {
+    if (arena == NULL && ptr != NULL) {
+        SOL_FREE(ptr);
+    }
+}
+
+void sol_image_destroy(sol_image_t *img) {
+    if (img == NULL) {
+        return;
+    }
+    if (img->owns_memory && img->pixels != NULL) {
+        SOL_FREE(img->pixels);
+    }
+    SOL_MEMSET(img, 0, sizeof(*img));
+}
+
+sol_image_format_t sol_image_detect(const uint8_t *data, size_t size) {
+    if (data == NULL || size < 2u) {
+        return SOL_IMG_UNKNOWN;
+    }
+    if (size >= 8u && data[0] == 0x89u && data[1] == 'P' && data[2] == 'N' && data[3] == 'G' &&
+        data[4] == 0x0Du && data[5] == 0x0Au && data[6] == 0x1Au && data[7] == 0x0Au) {
+        return SOL_IMG_PNG;
+    }
+    if (size >= 14u && data[0] == 'q' && data[1] == 'o' && data[2] == 'i' && data[3] == 'f') {
+        return SOL_IMG_QOI;
+    }
+    if (size >= 26u && data[0] == 'B' && data[1] == 'M') {
+        return SOL_IMG_BMP;
+    }
+    if (size >= 3u && data[0] == 'P' && (data[1] >= '1' && data[1] <= '6') &&
+        (data[2] == ' ' || data[2] == '\t' || data[2] == '\n' || data[2] == '\r' ||
+         data[2] == '#')) {
+        return SOL_IMG_PPM;
+    }
+    if (size >= 44u && SOL_MEMCMP(data + size - 18u, "TRUEVISION-XFILE.", 17u) == 0) {
+        return SOL_IMG_TGA;
+    }
+    return SOL_IMG_UNKNOWN;
+}
+
+/* ============================================================================
+ * PPM / PGM / PBM (P1..P6)
+ * ============================================================================ */
+
+SOL_PRIVATE bool sol__pnm_is_space(uint8_t c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+SOL_PRIVATE void sol__pnm_skip_ws_comments(const uint8_t *data, size_t size, size_t *pos) {
+    while (*pos < size) {
+        if (sol__pnm_is_space(data[*pos])) {
+            (*pos)++;
+        } else if (data[*pos] == '#') {
+            while (*pos < size && data[*pos] != '\n' && data[*pos] != '\r') {
+                (*pos)++;
+            }
+        } else {
+            break;
+        }
+    }
+}
+
+SOL_PRIVATE bool sol__pnm_read_int(const uint8_t *data, size_t size, size_t *pos, int32_t *out) {
+    int64_t val = 0;
+    bool any = false;
+
+    sol__pnm_skip_ws_comments(data, size, pos);
+    while (*pos < size && data[*pos] >= '0' && data[*pos] <= '9') {
+        val = val * 10 + (int64_t)(data[*pos] - '0');
+        if (val > 1000000) {
+            return false;
+        }
+        (*pos)++;
+        any = true;
+    }
+    if (!any) {
+        return false;
+    }
+    *out = (int32_t)val;
+    return true;
+}
+
+sol_status_t sol_image_load_ppm_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                    sol_arena_t *arena) {
+    size_t pos = 0u;
+    uint8_t magic;
+    int32_t w = 0;
+    int32_t h = 0;
+    int32_t maxval = 1;
+    uint32_t *px;
+    size_t mark;
+    int32_t total;
+    int32_t i;
+
+    if (img == NULL || data == NULL || size < 6u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(img, 0, sizeof(*img));
+
+    if (data[0] != 'P' || data[1] < '1' || data[1] > '6') {
+        return SOL_ERR_INVALID_ARG;
+    }
+    magic = data[1];
+    pos = 2u;
+
+    if (!sol__pnm_read_int(data, size, &pos, &w) || !sol__pnm_read_int(data, size, &pos, &h)) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (w <= 0 || h <= 0 || w > SOL_IMG_MAX_DIM || h > SOL_IMG_MAX_DIM) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    if (magic != '1' && magic != '4') {
+        if (!sol__pnm_read_int(data, size, &pos, &maxval) || maxval <= 0 || maxval > 65535) {
+            return SOL_ERR_INVALID_ARG;
+        }
+    }
+
+    if (magic >= '4') {
+        if (pos >= size || !sol__pnm_is_space(data[pos])) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        pos++;
+    }
+
+    mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+    px = sol__img_alloc_pixels(img, w, h, arena);
+    if (px == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    total = w * h;
+
+    if (magic == '1') {
+        for (i = 0; i < total; ++i) {
+            int32_t bit = 0;
+            sol__pnm_skip_ws_comments(data, size, &pos);
+            if (pos >= size || (data[pos] != '0' && data[pos] != '1')) {
+                goto fail;
+            }
+            bit = (data[pos++] == '0') ? 255 : 0;
+            px[i] = SOL_RGB(bit, bit, bit);
+        }
+    } else if (magic == '2') {
+        for (i = 0; i < total; ++i) {
+            int32_t v = 0;
+            uint8_t g;
+            if (!sol__pnm_read_int(data, size, &pos, &v) || v < 0 || v > maxval) {
+                goto fail;
+            }
+            g = (uint8_t)((v * 255) / maxval);
+            px[i] = SOL_RGB(g, g, g);
+        }
+    } else if (magic == '3') {
+        for (i = 0; i < total; ++i) {
+            int32_t r = 0;
+            int32_t g = 0;
+            int32_t b = 0;
+            if (!sol__pnm_read_int(data, size, &pos, &r) ||
+                !sol__pnm_read_int(data, size, &pos, &g) ||
+                !sol__pnm_read_int(data, size, &pos, &b)) {
+                goto fail;
+            }
+            if (r < 0 || r > maxval || g < 0 || g > maxval || b < 0 || b > maxval) {
+                goto fail;
+            }
+            px[i] = SOL_RGB((r * 255) / maxval, (g * 255) / maxval, (b * 255) / maxval);
+        }
+    } else if (magic == '4') {
+        size_t row_bytes = (size_t)((w + 7) / 8);
+        int32_t y;
+        if (size - pos < row_bytes * (size_t)h) {
+            goto fail;
+        }
+        for (y = 0; y < h; ++y) {
+            const uint8_t *row = data + pos + (size_t)y * row_bytes;
+            int32_t x;
+            for (x = 0; x < w; ++x) {
+                uint8_t bit = (row[x >> 3] >> (7 - (x & 7))) & 1u;
+                uint8_t v = bit ? 0u : 255u;
+                px[(size_t)y * (size_t)w + (size_t)x] = SOL_RGB(v, v, v);
+            }
+        }
+    } else {
+        size_t ch = (magic == '5') ? 1u : 3u;
+        size_t bps = (maxval > 255) ? 2u : 1u;
+        size_t needed = (size_t)total * ch * bps;
+        if (size - pos < needed) {
+            goto fail;
+        }
+        for (i = 0; i < total; ++i) {
+            if (ch == 1u) {
+                int32_t v = (bps == 1u) ? (int32_t)data[pos++]
+                                        : (((int32_t)data[pos] << 8) | data[pos + 1]);
+                uint8_t g;
+                if (bps == 2u) {
+                    pos += 2u;
+                }
+                g = (uint8_t)((SOL_MIN(v, maxval) * 255) / maxval);
+                px[i] = SOL_RGB(g, g, g);
+            } else if (bps == 1u) {
+                uint8_t r = (uint8_t)(((int32_t)data[pos] * 255) / maxval);
+                uint8_t g = (uint8_t)(((int32_t)data[pos + 1] * 255) / maxval);
+                uint8_t b = (uint8_t)(((int32_t)data[pos + 2] * 255) / maxval);
+                pos += 3u;
+                px[i] = SOL_RGB(r, g, b);
+            } else {
+                int32_t r = ((int32_t)data[pos] << 8) | data[pos + 1];
+                int32_t g = ((int32_t)data[pos + 2] << 8) | data[pos + 3];
+                int32_t b = ((int32_t)data[pos + 4] << 8) | data[pos + 5];
+                pos += 6u;
+                px[i] = SOL_RGB((SOL_MIN(r, maxval) * 255) / maxval,
+                                (SOL_MIN(g, maxval) * 255) / maxval,
+                                (SOL_MIN(b, maxval) * 255) / maxval);
+            }
+        }
+    }
+
+    return SOL_OK;
+
+fail:
+    sol_image_destroy(img);
+    if (arena != NULL) {
+        sol_arena_rewind(arena, mark);
+    }
+    return SOL_ERR_INVALID_ARG;
+}
+
+sol_status_t sol_image_encode_ppm(const sol_surface_t *surf, uint8_t *out_buf, size_t capacity,
+                                  size_t *out_written) {
+    char hdr[48];
+    size_t hdr_len = 0u;
+    size_t needed;
+
+    if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    /* Format "P6\n<w> <h>\n255\n" without stdio snprintf */
+    {
+        int32_t nums[2];
+        int k;
+        nums[0] = surf->width;
+        nums[1] = surf->height;
+        hdr[hdr_len++] = 'P';
+        hdr[hdr_len++] = '6';
+        hdr[hdr_len++] = '\n';
+        for (k = 0; k < 2; ++k) {
+            char rev[16];
+            size_t rlen = 0u;
+            int32_t val = nums[k];
+            do {
+                rev[rlen++] = (char)('0' + (val % 10));
+                val /= 10;
+            } while (val > 0);
+            while (rlen > 0u) {
+                hdr[hdr_len++] = rev[--rlen];
+            }
+            hdr[hdr_len++] = (k == 0) ? ' ' : '\n';
+        }
+        hdr[hdr_len++] = '2';
+        hdr[hdr_len++] = '5';
+        hdr[hdr_len++] = '5';
+        hdr[hdr_len++] = '\n';
+    }
+
+    {
+        size_t px_bytes;
+        if (sol__mul_overflow_sz((size_t)surf->width * (size_t)surf->height, 3u, &px_bytes)) {
+            return SOL_ERR_OUT_OF_BOUNDS;
+        }
+        needed = hdr_len + px_bytes;
+    }
+
+    if (out_written != NULL) {
+        *out_written = needed;
+    }
+    if (out_buf == NULL) {
+        return SOL_OK;
+    }
+    if (capacity < needed) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    SOL_MEMCPY(out_buf, hdr, hdr_len);
+    {
+        int32_t y;
+        int32_t x;
+        size_t pos = hdr_len;
+        for (y = 0; y < surf->height; ++y) {
+            const uint32_t *row = surf->pixels + (size_t)y * (size_t)surf->stride;
+            for (x = 0; x < surf->width; ++x) {
+                uint32_t c = row[x];
+                out_buf[pos++] = SOL_COLOR_R(c);
+                out_buf[pos++] = SOL_COLOR_G(c);
+                out_buf[pos++] = SOL_COLOR_B(c);
+            }
+        }
+    }
+    return SOL_OK;
+}
+
+/* ============================================================================
+ * BMP (24-bit & 32-bit BI_RGB / BI_BITFIELDS)
+ * ============================================================================ */
+
+SOL_PRIVATE uint32_t sol__mask_extract(uint32_t val, uint32_t mask) {
+    uint32_t shift = 0u;
+    uint32_t bits = 0u;
+    uint32_t m;
+
+    if (mask == 0u) {
+        return 0u;
+    }
+    m = mask;
+    while ((m & 1u) == 0u) {
+        m >>= 1;
+        shift++;
+    }
+    while ((m & 1u) != 0u) {
+        m >>= 1;
+        bits++;
+    }
+    if (bits == 0u) {
+        return 0u;
+    }
+    {
+        uint32_t v = (val & mask) >> shift;
+        if (bits >= 8u) {
+            return v >> (bits - 8u);
+        }
+        return (v * 255u) / ((1u << bits) - 1u);
+    }
+}
+
+sol_status_t sol_image_load_bmp_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                    sol_arena_t *arena) {
+    uint32_t px_offset;
+    uint32_t dib_size;
+    int32_t w;
+    int32_t raw_h;
+    int32_t h;
+    bool top_down;
+    uint16_t planes;
+    uint16_t bpp;
+    uint32_t comp;
+    uint32_t r_mask = 0x00FF0000u;
+    uint32_t g_mask = 0x0000FF00u;
+    uint32_t b_mask = 0x000000FFu;
+    uint32_t a_mask = 0xFF000000u;
+    uint32_t *px;
+    size_t row_stride;
+
+    if (img == NULL || data == NULL || size < 54u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(img, 0, sizeof(*img));
+
+    if (data[0] != 'B' || data[1] != 'M') {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    px_offset = sol__read_le32(data + 10);
+    dib_size = sol__read_le32(data + 14);
+    if (dib_size < 40u || 14u + (size_t)dib_size > size || px_offset < 14u + dib_size ||
+        px_offset >= size) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    w = (int32_t)sol__read_le32(data + 18);
+    raw_h = (int32_t)sol__read_le32(data + 22);
+    planes = sol__read_le16(data + 26);
+    bpp = sol__read_le16(data + 28);
+    comp = sol__read_le32(data + 30);
+
+    if (w <= 0 || w > SOL_IMG_MAX_DIM || raw_h == 0 || raw_h == INT32_MIN || planes != 1u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    top_down = (raw_h < 0);
+    h = top_down ? -raw_h : raw_h;
+    if (h > SOL_IMG_MAX_DIM) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (bpp != 24u && bpp != 32u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (comp != 0u && !(comp == 3u && bpp == 32u)) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    if (comp == 3u) {
+        if (dib_size >= 56u && 14u + 56u <= size) {
+            r_mask = sol__read_le32(data + 54);
+            g_mask = sol__read_le32(data + 58);
+            b_mask = sol__read_le32(data + 62);
+            a_mask = sol__read_le32(data + 66);
+        } else if (14u + 52u <= size) {
+            r_mask = sol__read_le32(data + 54);
+            g_mask = sol__read_le32(data + 58);
+            b_mask = sol__read_le32(data + 62);
+            a_mask = 0u;
+        }
+    }
+
+    row_stride = (((size_t)w * (size_t)(bpp / 8u) + 3u) / 4u) * 4u;
+    {
+        size_t total_bytes;
+        if (sol__mul_overflow_sz(row_stride, (size_t)h, &total_bytes) ||
+            (size_t)px_offset + total_bytes > size) {
+            return SOL_ERR_INVALID_ARG;
+        }
+    }
+
+    px = sol__img_alloc_pixels(img, w, h, arena);
+    if (px == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    {
+        int32_t y;
+        bool any_alpha = false;
+        for (y = 0; y < h; ++y) {
+            int32_t dst_y = top_down ? y : (h - 1 - y);
+            const uint8_t *s_row = data + px_offset + (size_t)y * row_stride;
+            uint32_t *d_row = px + (size_t)dst_y * (size_t)w;
+            int32_t x;
+
+            if (bpp == 24u) {
+                for (x = 0; x < w; ++x) {
+                    d_row[x] = SOL_RGB(s_row[x * 3 + 2], s_row[x * 3 + 1], s_row[x * 3 + 0]);
+                }
+            } else if (comp == 0u) {
+                for (x = 0; x < w; ++x) {
+                    uint8_t a = s_row[x * 4 + 3];
+                    if (a != 0u) {
+                        any_alpha = true;
+                    }
+                    d_row[x] = SOL_ARGB(a, s_row[x * 4 + 2], s_row[x * 4 + 1], s_row[x * 4 + 0]);
+                }
+            } else {
+                for (x = 0; x < w; ++x) {
+                    uint32_t raw = sol__read_le32(s_row + (size_t)x * 4u);
+                    uint32_t a = (a_mask != 0u) ? sol__mask_extract(raw, a_mask) : 255u;
+                    if (a_mask != 0u && a != 0u) {
+                        any_alpha = true;
+                    }
+                    d_row[x] =
+                        SOL_ARGB(a, sol__mask_extract(raw, r_mask), sol__mask_extract(raw, g_mask),
+                                 sol__mask_extract(raw, b_mask));
+                }
+            }
+        }
+
+        /* Many 32-bit BI_RGB BMPs leave all alpha bytes 0; treat as opaque XRGB in that case */
+        if (bpp == 32u && (comp == 0u || a_mask != 0u) && !any_alpha) {
+            size_t total = (size_t)w * (size_t)h;
+            size_t i;
+            for (i = 0u; i < total; ++i) {
+                px[i] |= 0xFF000000u;
+            }
+        }
+    }
+
+    return SOL_OK;
+}
+
+sol_status_t sol_image_encode_bmp(const sol_surface_t *surf, uint8_t *out_buf, size_t capacity,
+                                  size_t *out_written) {
+    size_t px_bytes;
+    size_t total;
+
+    if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (sol__mul_overflow_sz((size_t)surf->width * (size_t)surf->height, 4u, &px_bytes)) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    total = 54u + px_bytes;
+
+    if (out_written != NULL) {
+        *out_written = total;
+    }
+    if (out_buf == NULL) {
+        return SOL_OK;
+    }
+    if (capacity < total) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    SOL_MEMSET(out_buf, 0, 54u);
+    out_buf[0] = 'B';
+    out_buf[1] = 'M';
+    sol__write_le32(out_buf + 2, (uint32_t)total);
+    sol__write_le32(out_buf + 10, 54u);
+    sol__write_le32(out_buf + 14, 40u);
+    sol__write_le32(out_buf + 18, (uint32_t)surf->width);
+    sol__write_le32(out_buf + 22, (uint32_t)(-surf->height)); /* Top-down 32-bit BGRA */
+    sol__write_le16(out_buf + 26, 1u);
+    sol__write_le16(out_buf + 28, 32u);
+    sol__write_le32(out_buf + 34, (uint32_t)px_bytes);
+
+    {
+        int32_t y;
+        int32_t x;
+        size_t pos = 54u;
+        for (y = 0; y < surf->height; ++y) {
+            const uint32_t *row = surf->pixels + (size_t)y * (size_t)surf->stride;
+            for (x = 0; x < surf->width; ++x) {
+                uint32_t c = row[x];
+                out_buf[pos++] = SOL_COLOR_B(c);
+                out_buf[pos++] = SOL_COLOR_G(c);
+                out_buf[pos++] = SOL_COLOR_R(c);
+                out_buf[pos++] = SOL_COLOR_A(c);
+            }
+        }
+    }
+    return SOL_OK;
+}
+
+/* ============================================================================
+ * TGA (Uncompressed & RLE, 8 / 24 / 32-bit)
+ * ============================================================================ */
+
+SOL_PRIVATE uint32_t sol__tga_read_pixel(const uint8_t *p, uint8_t bpp) {
+    if (bpp == 8u) {
+        return SOL_RGB(p[0], p[0], p[0]);
+    }
+    if (bpp == 24u) {
+        return SOL_RGB(p[2], p[1], p[0]);
+    }
+    return SOL_ARGB(p[3], p[2], p[1], p[0]);
+}
+
+sol_status_t sol_image_load_tga_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                    sol_arena_t *arena) {
+    uint8_t id_len;
+    uint8_t cmap_type;
+    uint8_t img_type;
+    int32_t w;
+    int32_t h;
+    uint8_t bpp;
+    uint8_t desc;
+    bool top_down;
+    bool is_rle;
+    size_t pos;
+    size_t bytes_pp;
+    size_t total_px;
+    uint32_t *px;
+    size_t mark;
+
+    if (img == NULL || data == NULL || size < 18u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(img, 0, sizeof(*img));
+
+    id_len = data[0];
+    cmap_type = data[1];
+    img_type = data[2];
+    w = (int32_t)sol__read_le16(data + 12);
+    h = (int32_t)sol__read_le16(data + 14);
+    bpp = data[16];
+    desc = data[17];
+
+    if (cmap_type != 0u || w <= 0 || h <= 0 || w > SOL_IMG_MAX_DIM || h > SOL_IMG_MAX_DIM) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (img_type != 2u && img_type != 3u && img_type != 10u && img_type != 11u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if ((img_type == 3u || img_type == 11u) && bpp != 8u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if ((img_type == 2u || img_type == 10u) && bpp != 24u && bpp != 32u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    pos = 18u + (size_t)id_len;
+    if (pos >= size) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    is_rle = (img_type == 10u || img_type == 11u);
+    top_down = (desc & 0x20u) != 0u;
+    bytes_pp = (size_t)bpp / 8u;
+    total_px = (size_t)w * (size_t)h;
+
+    mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+    px = sol__img_alloc_pixels(img, w, h, arena);
+    if (px == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    if (!is_rle) {
+        size_t i;
+        if (size - pos < total_px * bytes_pp) {
+            goto fail;
+        }
+        for (i = 0u; i < total_px; ++i) {
+            px[i] = sol__tga_read_pixel(data + pos, bpp);
+            pos += bytes_pp;
+        }
+    } else {
+        size_t i = 0u;
+        while (i < total_px) {
+            uint8_t hdr;
+            size_t run;
+            if (pos >= size) {
+                goto fail;
+            }
+            hdr = data[pos++];
+            run = (size_t)(hdr & 0x7Fu) + 1u;
+            if (i + run > total_px) {
+                goto fail;
+            }
+            if ((hdr & 0x80u) != 0u) {
+                uint32_t c;
+                size_t k;
+                if (size - pos < bytes_pp) {
+                    goto fail;
+                }
+                c = sol__tga_read_pixel(data + pos, bpp);
+                pos += bytes_pp;
+                for (k = 0u; k < run; ++k) {
+                    px[i++] = c;
+                }
+            } else {
+                size_t k;
+                if (size - pos < run * bytes_pp) {
+                    goto fail;
+                }
+                for (k = 0u; k < run; ++k) {
+                    px[i++] = sol__tga_read_pixel(data + pos, bpp);
+                    pos += bytes_pp;
+                }
+            }
+        }
+    }
+
+    if (!top_down) {
+        sol_surface_flip_v(&img->surface);
+    }
+    return SOL_OK;
+
+fail:
+    sol_image_destroy(img);
+    if (arena != NULL) {
+        sol_arena_rewind(arena, mark);
+    }
+    return SOL_ERR_INVALID_ARG;
+}
+
+sol_status_t sol_image_encode_tga(const sol_surface_t *surf, uint8_t *out_buf, size_t capacity,
+                                  size_t *out_written) {
+    size_t px_bytes;
+    size_t total;
+
+    if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (sol__mul_overflow_sz((size_t)surf->width * (size_t)surf->height, 4u, &px_bytes)) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    total = 18u + px_bytes;
+
+    if (out_written != NULL) {
+        *out_written = total;
+    }
+    if (out_buf == NULL) {
+        return SOL_OK;
+    }
+    if (capacity < total) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    SOL_MEMSET(out_buf, 0, 18u);
+    out_buf[2] = 2u; /* Uncompressed true-color */
+    sol__write_le16(out_buf + 12, (uint16_t)surf->width);
+    sol__write_le16(out_buf + 14, (uint16_t)surf->height);
+    out_buf[16] = 32u;
+    out_buf[17] = 0x28u; /* Top-down origin + 8 alpha bits */
+
+    {
+        size_t pos = 18u;
+        int32_t y;
+        int32_t x;
+        for (y = 0; y < surf->height; ++y) {
+            const uint32_t *row = surf->pixels + (size_t)y * (size_t)surf->stride;
+            for (x = 0; x < surf->width; ++x) {
+                uint32_t c = row[x];
+                out_buf[pos++] = SOL_COLOR_B(c);
+                out_buf[pos++] = SOL_COLOR_G(c);
+                out_buf[pos++] = SOL_COLOR_R(c);
+                out_buf[pos++] = SOL_COLOR_A(c);
+            }
+        }
+    }
+    return SOL_OK;
+}
+
+/* ============================================================================
+ * QOI (Quite OK Image)
+ * ============================================================================ */
+
+SOL_PRIVATE uint32_t sol__qoi_hash(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    return ((uint32_t)r * 3u + (uint32_t)g * 5u + (uint32_t)b * 7u + (uint32_t)a * 11u) & 63u;
+}
+
+sol_status_t sol_image_load_qoi_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                    sol_arena_t *arena) {
+    int32_t w;
+    int32_t h;
+    uint8_t channels;
+    uint8_t colorspace;
+    uint32_t *px;
+    size_t total;
+    size_t pos = 14u;
+    uint32_t index[64];
+    uint8_t pr = 0u;
+    uint8_t pg = 0u;
+    uint8_t pb = 0u;
+    uint8_t pa = 255u;
+    size_t run = 0u;
+    size_t i;
+
+    if (img == NULL || data == NULL || size < 22u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(img, 0, sizeof(*img));
+
+    if (data[0] != 'q' || data[1] != 'o' || data[2] != 'i' || data[3] != 'f') {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    w = (int32_t)sol__read_be32(data + 4);
+    h = (int32_t)sol__read_be32(data + 8);
+    channels = data[12];
+    colorspace = data[13];
+
+    if (w <= 0 || h <= 0 || w > SOL_IMG_MAX_DIM || h > SOL_IMG_MAX_DIM ||
+        (channels != 3u && channels != 4u) || colorspace > 1u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    px = sol__img_alloc_pixels(img, w, h, arena);
+    if (px == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    SOL_MEMSET(index, 0, sizeof(index));
+    total = (size_t)w * (size_t)h;
+
+    for (i = 0u; i < total; ++i) {
+        if (run > 0u) {
+            run--;
+        } else if (pos < size) {
+            uint8_t b1 = data[pos++];
+            if (b1 == 0xFEu) {
+                if (pos + 3u > size) {
+                    break;
+                }
+                pr = data[pos++];
+                pg = data[pos++];
+                pb = data[pos++];
+            } else if (b1 == 0xFFu) {
+                if (pos + 4u > size) {
+                    break;
+                }
+                pr = data[pos++];
+                pg = data[pos++];
+                pb = data[pos++];
+                pa = data[pos++];
+            } else {
+                uint8_t tag = b1 & 0xC0u;
+                if (tag == 0x00u) {
+                    uint32_t c = index[b1 & 0x3Fu];
+                    pa = SOL_COLOR_A(c);
+                    pr = SOL_COLOR_R(c);
+                    pg = SOL_COLOR_G(c);
+                    pb = SOL_COLOR_B(c);
+                } else if (tag == 0x40u) {
+                    pr = (uint8_t)(pr + ((b1 >> 4) & 3u) - 2u);
+                    pg = (uint8_t)(pg + ((b1 >> 2) & 3u) - 2u);
+                    pb = (uint8_t)(pb + (b1 & 3u) - 2u);
+                } else if (tag == 0x80u) {
+                    if (pos >= size) {
+                        break;
+                    }
+                    {
+                        uint8_t b2 = data[pos++];
+                        int vg = (int)(b1 & 0x3Fu) - 32;
+                        pr = (uint8_t)((int)pr + vg - 8 + (int)((b2 >> 4) & 0x0Fu));
+                        pg = (uint8_t)((int)pg + vg);
+                        pb = (uint8_t)((int)pb + vg - 8 + (int)(b2 & 0x0Fu));
+                    }
+                } else {
+                    run = (size_t)(b1 & 0x3Fu);
+                }
+            }
+            index[sol__qoi_hash(pr, pg, pb, pa)] = SOL_ARGB(pa, pr, pg, pb);
+        }
+
+        px[i] = SOL_ARGB(pa, pr, pg, pb);
+    }
+
+    return SOL_OK;
+}
+
+sol_status_t sol_image_encode_qoi(const sol_surface_t *surf, uint8_t *out_buf, size_t capacity,
+                                  size_t *out_written) {
+    size_t max_bytes;
+    uint32_t index[64];
+
+    if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (sol__mul_overflow_sz((size_t)surf->width * (size_t)surf->height, 5u, &max_bytes)) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    max_bytes += 14u + 8u;
+
+    if (out_buf == NULL) {
+        if (out_written != NULL) {
+            *out_written = max_bytes;
+        }
+        return SOL_OK;
+    }
+    if (capacity < 22u) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    out_buf[0] = 'q';
+    out_buf[1] = 'o';
+    out_buf[2] = 'i';
+    out_buf[3] = 'f';
+    sol__write_be32(out_buf + 4, (uint32_t)surf->width);
+    sol__write_be32(out_buf + 8, (uint32_t)surf->height);
+    out_buf[12] = 4u;
+    out_buf[13] = 0u;
+
+    SOL_MEMSET(index, 0, sizeof(index));
+
+    {
+        int32_t y;
+        uint8_t pr = 0u;
+        uint8_t pg = 0u;
+        uint8_t pb = 0u;
+        uint8_t pa = 255u;
+        size_t run = 0u;
+        size_t pos = 14u;
+        for (y = 0; y < surf->height; ++y) {
+            const uint32_t *row = surf->pixels + (size_t)y * (size_t)surf->stride;
+            int32_t x;
+            for (x = 0; x < surf->width; ++x) {
+                uint32_t c = row[x];
+                uint8_t a = SOL_COLOR_A(c);
+                uint8_t r = SOL_COLOR_R(c);
+                uint8_t g = SOL_COLOR_G(c);
+                uint8_t b = SOL_COLOR_B(c);
+                bool is_last = (y == surf->height - 1) && (x == surf->width - 1);
+
+                if (r == pr && g == pg && b == pb && a == pa) {
+                    run++;
+                    if (run == 62u || is_last) {
+                        if (pos + 1u > capacity) {
+                            return SOL_ERR_OUT_OF_BOUNDS;
+                        }
+                        out_buf[pos++] = (uint8_t)(0xC0u | (run - 1u));
+                        run = 0u;
+                    }
+                } else {
+                    if (run > 0u) {
+                        if (pos + 1u > capacity) {
+                            return SOL_ERR_OUT_OF_BOUNDS;
+                        }
+                        out_buf[pos++] = (uint8_t)(0xC0u | (run - 1u));
+                        run = 0u;
+                    }
+
+                    {
+                        uint32_t h_idx = sol__qoi_hash(r, g, b, a);
+                        if (index[h_idx] == c) {
+                            if (pos + 1u > capacity) {
+                                return SOL_ERR_OUT_OF_BOUNDS;
+                            }
+                            out_buf[pos++] = (uint8_t)h_idx;
+                        } else {
+                            index[h_idx] = c;
+                            if (a == pa) {
+                                int8_t vr = (int8_t)((int)r - (int)pr);
+                                int8_t vg = (int8_t)((int)g - (int)pg);
+                                int8_t vb = (int8_t)((int)b - (int)pb);
+                                int8_t vrg = (int8_t)(vr - vg);
+                                int8_t vbg = (int8_t)(vb - vg);
+
+                                if (vr >= -2 && vr <= 1 && vg >= -2 && vg <= 1 && vb >= -2 &&
+                                    vb <= 1) {
+                                    if (pos + 1u > capacity) {
+                                        return SOL_ERR_OUT_OF_BOUNDS;
+                                    }
+                                    out_buf[pos++] =
+                                        (uint8_t)(0x40u | (((uint8_t)(vr + 2)) << 4) |
+                                                  (((uint8_t)(vg + 2)) << 2) | ((uint8_t)(vb + 2)));
+                                } else if (vrg >= -8 && vrg <= 7 && vg >= -32 && vg <= 31 &&
+                                           vbg >= -8 && vbg <= 7) {
+                                    if (pos + 2u > capacity) {
+                                        return SOL_ERR_OUT_OF_BOUNDS;
+                                    }
+                                    out_buf[pos++] = (uint8_t)(0x80u | (uint8_t)(vg + 32));
+                                    out_buf[pos++] = (uint8_t)((((uint8_t)(vrg + 8)) << 4) |
+                                                               ((uint8_t)(vbg + 8)));
+                                } else {
+                                    if (pos + 4u > capacity) {
+                                        return SOL_ERR_OUT_OF_BOUNDS;
+                                    }
+                                    out_buf[pos++] = 0xFEu;
+                                    out_buf[pos++] = r;
+                                    out_buf[pos++] = g;
+                                    out_buf[pos++] = b;
+                                }
+                            } else {
+                                if (pos + 5u > capacity) {
+                                    return SOL_ERR_OUT_OF_BOUNDS;
+                                }
+                                out_buf[pos++] = 0xFFu;
+                                out_buf[pos++] = r;
+                                out_buf[pos++] = g;
+                                out_buf[pos++] = b;
+                                out_buf[pos++] = a;
+                            }
+                        }
+                    }
+                }
+                pr = r;
+                pg = g;
+                pb = b;
+                pa = a;
+            }
+        }
+
+        if (pos + 8u > capacity) {
+            return SOL_ERR_OUT_OF_BOUNDS;
+        }
+        SOL_MEMSET(out_buf + pos, 0, 7u);
+        out_buf[pos + 7u] = 1u;
+        pos += 8u;
+
+        if (out_written != NULL) {
+            *out_written = pos;
+        }
+        return SOL_OK;
+    }
+}
+
+sol_status_t sol_image_load_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                sol_arena_t *arena) {
+    sol_image_format_t fmt = sol_image_detect(data, size);
+
+    switch (fmt) {
+    case SOL_IMG_PNG:
+        return sol_image_load_png_mem(img, data, size, arena);
+    case SOL_IMG_QOI:
+        return sol_image_load_qoi_mem(img, data, size, arena);
+    case SOL_IMG_BMP:
+        return sol_image_load_bmp_mem(img, data, size, arena);
+    case SOL_IMG_PPM:
+        return sol_image_load_ppm_mem(img, data, size, arena);
+    case SOL_IMG_TGA:
+        return sol_image_load_tga_mem(img, data, size, arena);
+    default:
+        return sol_image_load_tga_mem(img, data, size, arena);
+    }
+}
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(push)
+        #pragma warning(disable : 4996)
+    #endif
+
+SOL_PRIVATE FILE *sol__img_fopen(const char *path, bool write_mode) {
+    #ifdef _WIN32
+    uint16_t u16[1024];
+    wchar_t wpath[1024];
+    size_t plen = sol_utf8_to_utf16(path, (size_t)-1, u16, 1024u);
+    size_t i;
+    if (plen >= 1024u) {
+        return NULL;
+    }
+    for (i = 0u; i <= plen; ++i) {
+        wpath[i] = (wchar_t)u16[i];
+    }
+    return _wfopen(wpath, write_mode ? L"wb" : L"rb");
+    #else
+    return fopen(path, write_mode ? "wb" : "rb");
+    #endif
+}
+
+sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t *arena) {
+    FILE *fp;
+    long fsize;
+    uint8_t *buf;
+    size_t read_sz;
+    sol_status_t st;
+
+    if (img == NULL || path == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    fp = sol__img_fopen(path, true);
+    if (fp == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (fseek(fp, 0L, SEEK_END) != 0) {
+        fclose(fp);
+        return SOL_ERR_INVALID_ARG;
+    }
+    fsize = ftell(fp);
+    if (fsize <= 0 || fseek(fp, 0L, SEEK_SET) != 0) {
+        fclose(fp);
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    buf = (uint8_t *)SOL_MALLOC((size_t)fsize);
+    if (buf == NULL) {
+        fclose(fp);
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    read_sz = fread(buf, 1u, (size_t)fsize, fp);
+    fclose(fp);
+    if (read_sz != (size_t)fsize) {
+        SOL_FREE(buf);
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    st = sol_image_load_mem(img, buf, read_sz, arena);
+    SOL_FREE(buf);
+    return st;
+}
+
+sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *path,
+                                 sol_image_format_t fmt) {
+    size_t needed = 0u;
+    size_t written = 0u;
+    uint8_t *buf;
+    sol_status_t st;
+    FILE *fp;
+
+    if (surf == NULL || path == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    switch (fmt) {
+    case SOL_IMG_PPM:
+        st = sol_image_encode_ppm(surf, NULL, 0u, &needed);
+        break;
+    case SOL_IMG_BMP:
+        st = sol_image_encode_bmp(surf, NULL, 0u, &needed);
+        break;
+    case SOL_IMG_TGA:
+        st = sol_image_encode_tga(surf, NULL, 0u, &needed);
+        break;
+    case SOL_IMG_QOI:
+        st = sol_image_encode_qoi(surf, NULL, 0u, &needed);
+        break;
+    case SOL_IMG_PNG:
+        st = sol_image_encode_png(surf, NULL, 0u, &needed);
+        break;
+    default:
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (st != SOL_OK || needed == 0u) {
+        return st;
+    }
+
+    buf = (uint8_t *)SOL_MALLOC(needed);
+    if (buf == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    switch (fmt) {
+    case SOL_IMG_PPM:
+        st = sol_image_encode_ppm(surf, buf, needed, &written);
+        break;
+    case SOL_IMG_BMP:
+        st = sol_image_encode_bmp(surf, buf, needed, &written);
+        break;
+    case SOL_IMG_TGA:
+        st = sol_image_encode_tga(surf, buf, needed, &written);
+        break;
+    case SOL_IMG_QOI:
+        st = sol_image_encode_qoi(surf, buf, needed, &written);
+        break;
+    case SOL_IMG_PNG:
+        st = sol_image_encode_png(surf, buf, needed, &written);
+        break;
+    default:
+        st = SOL_ERR_INVALID_ARG;
+        break;
+    }
+
+    if (st != SOL_OK) {
+        SOL_FREE(buf);
+        return st;
+    }
+
+    fp = sol__img_fopen(path, true);
+    if (fp == NULL) {
+        SOL_FREE(buf);
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (fwrite(buf, 1u, written, fp) != written) {
+        fclose(fp);
+        SOL_FREE(buf);
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    fclose(fp);
+    SOL_FREE(buf);
+    return SOL_OK;
+}
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(pop)
+    #endif
+#endif
+/* === END sol_image.c === */
+
+/* === BEGIN sol_png.c === */
+
+/* ============================================================================
+ * CRC32 & Adler32 Helpers
+ * ============================================================================ */
+
+SOL_PRIVATE uint32_t sol__crc32(const uint8_t *data, size_t len, uint32_t init) {
+    uint32_t crc = ~init;
+    size_t i;
+
+    for (i = 0u; i < len; ++i) {
+        int bit;
+        crc ^= (uint32_t)data[i];
+        for (bit = 0; bit < 8; ++bit) {
+            uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
+            crc = (crc >> 1) ^ (0xEDB88320u & mask);
+        }
+    }
+    return ~crc;
+}
+
+SOL_PRIVATE uint32_t sol__png_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+SOL_PRIVATE void sol__png_wbe32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)((v >> 24) & 0xFFu);
+    p[1] = (uint8_t)((v >> 16) & 0xFFu);
+    p[2] = (uint8_t)((v >> 8) & 0xFFu);
+    p[3] = (uint8_t)(v & 0xFFu);
+}
+
+/* ============================================================================
+ * RFC 1951 DEFLATE / INFLATE Decoder
+ * ============================================================================ */
+
+typedef struct sol__bs {
+    const uint8_t *data;
+    size_t size;
+    size_t pos;
+    uint32_t buf;
+    int cnt;
+} sol__bs_t;
+
+typedef struct sol__huff {
+    uint16_t counts[16];
+    uint16_t symbols[288];
+    int max_sym;
+} sol__huff_t;
+
+SOL_PRIVATE bool sol__bs_bits(sol__bs_t *bs, int n, uint32_t *out) {
+    while (bs->cnt < n) {
+        if (bs->pos >= bs->size) {
+            return false;
+        }
+        bs->buf |= ((uint32_t)bs->data[bs->pos++]) << bs->cnt;
+        bs->cnt += 8;
+    }
+    *out = bs->buf & ((1u << n) - 1u);
+    bs->buf >>= n;
+    bs->cnt -= n;
+    return true;
+}
+
+SOL_PRIVATE void sol__bs_align(sol__bs_t *bs) {
+    int skip = bs->cnt & 7;
+    bs->buf >>= skip;
+    bs->cnt -= skip;
+}
+
+SOL_PRIVATE bool sol__huff_build(sol__huff_t *h, const uint8_t *lengths, int num_syms) {
+    uint16_t offsets[16];
+    int left = 1;
+    int len;
+    int sym;
+
+    SOL_MEMSET(h->counts, 0, sizeof(h->counts));
+    h->max_sym = num_syms;
+
+    for (sym = 0; sym < num_syms; ++sym) {
+        if (lengths[sym] > 15u) {
+            return false;
+        }
+        h->counts[lengths[sym]]++;
+    }
+    if (h->counts[0] == (uint16_t)num_syms) {
+        return true;
+    }
+
+    for (len = 1; len <= 15; ++len) {
+        left <<= 1;
+        left -= (int)h->counts[len];
+        if (left < 0) {
+            return false;
+        }
+    }
+
+    offsets[1] = 0u;
+    for (len = 1; len < 15; ++len) {
+        offsets[len + 1] = (uint16_t)(offsets[len] + h->counts[len]);
+    }
+
+    for (sym = 0; sym < num_syms; ++sym) {
+        if (lengths[sym] != 0u) {
+            h->symbols[offsets[lengths[sym]]++] = (uint16_t)sym;
+        }
+    }
+    return true;
+}
+
+SOL_PRIVATE bool sol__huff_dec(sol__bs_t *bs, const sol__huff_t *h, int *out_sym) {
+    int code = 0;
+    int first = 0;
+    int index = 0;
+    int len;
+
+    for (len = 1; len <= 15; ++len) {
+        uint32_t bit = 0u;
+        int count;
+        if (!sol__bs_bits(bs, 1, &bit)) {
+            return false;
+        }
+        code |= (int)bit;
+        count = (int)h->counts[len];
+        if (code - count < first) {
+            int idx = index + (code - first);
+            if (idx < 0 || idx >= h->max_sym) {
+                return false;
+            }
+            *out_sym = (int)h->symbols[idx];
+            return true;
+        }
+        index += count;
+        first += count;
+        first <<= 1;
+        code <<= 1;
+    }
+    return false;
+}
+
+SOL_PRIVATE bool sol__inflate_codes(sol__bs_t *bs, const sol__huff_t *lit_h,
+                                    const sol__huff_t *dist_h, uint8_t *out, size_t out_cap,
+                                    size_t *out_pos) {
+    static const uint16_t k_len_base[29] = {3,  4,  5,  6,   7,   8,   9,   10,  11, 13,
+                                            15, 17, 19, 23,  27,  31,  35,  43,  51, 59,
+                                            67, 83, 99, 115, 131, 163, 195, 227, 258};
+    static const uint8_t k_len_ext[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+                                          2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+    static const uint16_t k_dist_base[30] = {
+        1,   2,   3,   4,   5,   7,    9,    13,   17,   25,   33,   49,   65,    97,    129,
+        193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+    static const uint8_t k_dist_ext[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
+                                           6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+
+    for (;;) {
+        int sym = 0;
+        if (!sol__huff_dec(bs, lit_h, &sym)) {
+            return false;
+        }
+        if (sym < 256) {
+            if (*out_pos >= out_cap) {
+                return false;
+            }
+            out[(*out_pos)++] = (uint8_t)sym;
+        } else if (sym == 256) {
+            return true;
+        } else {
+            int l_idx = sym - 257;
+            uint32_t l_ext = 0u;
+            uint32_t d_ext = 0u;
+            int d_sym = 0;
+            size_t len;
+            size_t dist;
+            size_t k;
+
+            if (l_idx >= 29) {
+                return false;
+            }
+            if (k_len_ext[l_idx] > 0u && !sol__bs_bits(bs, (int)k_len_ext[l_idx], &l_ext)) {
+                return false;
+            }
+            len = (size_t)k_len_base[l_idx] + (size_t)l_ext;
+
+            if (!sol__huff_dec(bs, dist_h, &d_sym) || d_sym < 0 || d_sym >= 30) {
+                return false;
+            }
+            if (k_dist_ext[d_sym] > 0u && !sol__bs_bits(bs, (int)k_dist_ext[d_sym], &d_ext)) {
+                return false;
+            }
+            dist = (size_t)k_dist_base[d_sym] + (size_t)d_ext;
+
+            if (dist == 0u || dist > *out_pos || *out_pos + len > out_cap) {
+                return false;
+            }
+            for (k = 0u; k < len; ++k) {
+                out[*out_pos] = out[*out_pos - dist];
+                (*out_pos)++;
+            }
+        }
+    }
+}
+
+SOL_PRIVATE bool sol__zlib_inflate(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_cap,
+                                   size_t *out_written) {
+    sol__bs_t bs;
+    uint32_t bfinal = 0u;
+
+    if (src == NULL || src_len < 6u || dst == NULL) {
+        return false;
+    }
+    /* Verify zlib CMF/FLG check and CM=8 (DEFLATE) without FDICT */
+    if (((((uint32_t)src[0] << 8) | src[1]) % 31u) != 0u || (src[0] & 0x0Fu) != 8u ||
+        (src[1] & 0x20u) != 0u) {
+        return false;
+    }
+
+    bs.data = src + 2u;
+    bs.size = src_len - 2u;
+    bs.pos = 0u;
+    bs.buf = 0u;
+    bs.cnt = 0;
+    *out_written = 0u;
+
+    do {
+        uint32_t btype = 0u;
+        if (!sol__bs_bits(&bs, 1, &bfinal) || !sol__bs_bits(&bs, 2, &btype)) {
+            return false;
+        }
+
+        if (btype == 0u) {
+            uint16_t len;
+            uint16_t nlen;
+            sol__bs_align(&bs);
+            /* Rewind bit buffer into byte stream cleanly */
+            bs.pos -= (size_t)(bs.cnt >> 3);
+            bs.buf = 0u;
+            bs.cnt = 0;
+
+            if (bs.pos + 4u > bs.size) {
+                return false;
+            }
+            len = (uint16_t)bs.data[bs.pos] | ((uint16_t)bs.data[bs.pos + 1u] << 8);
+            nlen = (uint16_t)bs.data[bs.pos + 2u] | ((uint16_t)bs.data[bs.pos + 3u] << 8);
+            bs.pos += 4u;
+
+            if ((uint16_t)(~len) != nlen || bs.pos + len > bs.size ||
+                *out_written + len > dst_cap) {
+                return false;
+            }
+            SOL_MEMCPY(dst + *out_written, bs.data + bs.pos, len);
+            bs.pos += len;
+            *out_written += len;
+        } else if (btype == 1u) {
+            uint8_t lit_lens[288];
+            uint8_t dist_lens[32];
+            sol__huff_t lit_h;
+            sol__huff_t dist_h;
+            int i;
+
+            for (i = 0; i <= 143; ++i) {
+                lit_lens[i] = 8u;
+            }
+            for (i = 144; i <= 255; ++i) {
+                lit_lens[i] = 9u;
+            }
+            for (i = 256; i <= 279; ++i) {
+                lit_lens[i] = 7u;
+            }
+            for (i = 280; i <= 287; ++i) {
+                lit_lens[i] = 8u;
+            }
+            for (i = 0; i < 32; ++i) {
+                dist_lens[i] = 5u;
+            }
+
+            if (!sol__huff_build(&lit_h, lit_lens, 288) ||
+                !sol__huff_build(&dist_h, dist_lens, 32)) {
+                return false;
+            }
+            if (!sol__inflate_codes(&bs, &lit_h, &dist_h, dst, dst_cap, out_written)) {
+                return false;
+            }
+        } else if (btype == 2u) {
+            static const uint8_t k_cl_order[19] = {16, 17, 18, 0, 8,  7, 9,  6, 10, 5,
+                                                   11, 4,  12, 3, 13, 2, 14, 1, 15};
+            uint32_t hlit = 0u;
+            uint32_t hdist = 0u;
+            uint32_t hclen = 0u;
+            uint8_t cl_lens[19];
+            uint8_t lens[288 + 32];
+            sol__huff_t cl_h;
+            sol__huff_t lit_h;
+            sol__huff_t dist_h;
+            uint32_t n_lit;
+            uint32_t n_dist;
+            uint32_t total_codes;
+            uint32_t i;
+
+            if (!sol__bs_bits(&bs, 5, &hlit) || !sol__bs_bits(&bs, 5, &hdist) ||
+                !sol__bs_bits(&bs, 4, &hclen)) {
+                return false;
+            }
+            n_lit = hlit + 257u;
+            n_dist = hdist + 1u;
+            hclen += 4u;
+            if (n_lit > 288u || n_dist > 32u || hclen > 19u) {
+                return false;
+            }
+
+            SOL_MEMSET(cl_lens, 0, sizeof(cl_lens));
+            for (i = 0u; i < hclen; ++i) {
+                uint32_t v = 0u;
+                if (!sol__bs_bits(&bs, 3, &v)) {
+                    return false;
+                }
+                cl_lens[k_cl_order[i]] = (uint8_t)v;
+            }
+            if (!sol__huff_build(&cl_h, cl_lens, 19)) {
+                return false;
+            }
+
+            total_codes = n_lit + n_dist;
+            i = 0u;
+            SOL_MEMSET(lens, 0, sizeof(lens));
+            while (i < total_codes) {
+                int sym = 0;
+                uint32_t rep = 0u;
+                uint32_t ext = 0u;
+                uint8_t fill = 0u;
+
+                if (!sol__huff_dec(&bs, &cl_h, &sym)) {
+                    return false;
+                }
+                if (sym < 16) {
+                    lens[i++] = (uint8_t)sym;
+                    continue;
+                }
+                if (sym == 16) {
+                    if (i == 0u || !sol__bs_bits(&bs, 2, &ext)) {
+                        return false;
+                    }
+                    fill = lens[i - 1u];
+                    rep = 3u + ext;
+                } else if (sym == 17) {
+                    if (!sol__bs_bits(&bs, 3, &ext)) {
+                        return false;
+                    }
+                    rep = 3u + ext;
+                } else if (sym == 18) {
+                    if (!sol__bs_bits(&bs, 7, &ext)) {
+                        return false;
+                    }
+                    rep = 11u + ext;
+                } else {
+                    return false;
+                }
+                if (i + rep > total_codes) {
+                    return false;
+                }
+                SOL_MEMSET(lens + i, fill, rep);
+                i += rep;
+            }
+
+            if (!sol__huff_build(&lit_h, lens, (int)n_lit) ||
+                !sol__huff_build(&dist_h, lens + n_lit, (int)n_dist)) {
+                return false;
+            }
+            if (!sol__inflate_codes(&bs, &lit_h, &dist_h, dst, dst_cap, out_written)) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+    } while (bfinal == 0u);
+
+    return true;
+}
+
+/* ============================================================================
+ * PNG Unfiltering & Pixel Conversion (including Adam7 Interlace)
+ * ============================================================================ */
+
+SOL_PRIVATE uint8_t sol__paeth(uint8_t a, uint8_t b, uint8_t c) {
+    int p = (int)a + (int)b - (int)c;
+    int pa = (p > (int)a) ? (p - (int)a) : ((int)a - p);
+    int pb = (p > (int)b) ? (p - (int)b) : ((int)b - p);
+    int pc = (p > (int)c) ? (p - (int)c) : ((int)c - p);
+
+    if (pa <= pb && pa <= pc) {
+        return a;
+    }
+    if (pb <= pc) {
+        return b;
+    }
+    return c;
+}
+
+SOL_PRIVATE uint32_t sol__png_sample_pixel(const uint8_t *row, int32_t x, uint8_t color_type,
+                                           uint8_t bit_depth, const uint8_t *plte, size_t plte_cnt,
+                                           const uint8_t *trns, size_t trns_len) {
+    if (bit_depth < 8u) {
+        uint32_t per_byte = 8u / (uint32_t)bit_depth;
+        uint32_t shift = (per_byte - 1u - ((uint32_t)x % per_byte)) * (uint32_t)bit_depth;
+        uint32_t mask = (1u << bit_depth) - 1u;
+        uint32_t idx = (row[(size_t)x / per_byte] >> shift) & mask;
+
+        if (color_type == 3u) {
+            if ((size_t)idx >= plte_cnt) {
+                return SOL_COLOR_BLACK;
+            }
+            uint8_t a = ((size_t)idx < trns_len) ? trns[idx] : 255u;
+            return SOL_ARGB(a, plte[idx * 3u], plte[idx * 3u + 1u], plte[idx * 3u + 2u]);
+        }
+        {
+            uint8_t g = (uint8_t)((idx * 255u) / mask);
+            return SOL_RGB(g, g, g);
+        }
+    }
+
+    if (bit_depth == 16u) {
+        if (color_type == 0u) {
+            uint8_t g = row[x * 2];
+            return SOL_RGB(g, g, g);
+        }
+        if (color_type == 2u) {
+            return SOL_RGB(row[x * 6], row[x * 6 + 2], row[x * 6 + 4]);
+        }
+        if (color_type == 4u) {
+            uint8_t g = row[x * 4];
+            return SOL_ARGB(row[x * 4 + 2], g, g, g);
+        }
+        return SOL_ARGB(row[x * 8 + 6], row[x * 8], row[x * 8 + 2], row[x * 8 + 4]);
+    }
+
+    /* bit_depth == 8 */
+    switch (color_type) {
+    case 0u: {
+        uint8_t g = row[x];
+        uint8_t a = (trns_len >= 2u && g == trns[1]) ? 0u : 255u;
+        return SOL_ARGB(a, g, g, g);
+    }
+    case 2u: {
+        uint8_t r = row[x * 3];
+        uint8_t g = row[x * 3 + 1];
+        uint8_t b = row[x * 3 + 2];
+        uint8_t a = (trns_len >= 6u && r == trns[1] && g == trns[3] && b == trns[5]) ? 0u : 255u;
+        return SOL_ARGB(a, r, g, b);
+    }
+    case 3u: {
+        uint8_t idx = row[x];
+        if ((size_t)idx >= plte_cnt) {
+            return SOL_COLOR_BLACK;
+        }
+        uint8_t a = ((size_t)idx < trns_len) ? trns[idx] : 255u;
+        return SOL_ARGB(a, plte[idx * 3u], plte[idx * 3u + 1u], plte[idx * 3u + 2u]);
+    }
+    case 4u: {
+        uint8_t g = row[x * 2];
+        return SOL_ARGB(row[x * 2 + 1], g, g, g);
+    }
+    case 6u:
+        return SOL_ARGB(row[x * 4 + 3], row[x * 4], row[x * 4 + 1], row[x * 4 + 2]);
+    default:
+        return SOL_COLOR_BLACK;
+    }
+}
+
+sol_status_t sol_image_load_png_mem(sol_image_t *img, const uint8_t *data, size_t size,
+                                    sol_arena_t *arena) {
+    static const uint8_t k_sig[8] = {0x89u, 'P', 'N', 'G', 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+    size_t entry_mark;
+    size_t scratch_mark;
+    size_t pos = 8u;
+    int32_t w = 0;
+    int32_t h = 0;
+    uint8_t bit_depth = 0u;
+    uint8_t color_type = 0u;
+    uint8_t interlace = 0u;
+    bool has_ihdr = false;
+    bool has_iend = false;
+    const uint8_t *plte = NULL;
+    size_t plte_cnt = 0u;
+    const uint8_t *trns = NULL;
+    size_t trns_len = 0u;
+    size_t idat_total = 0u;
+    size_t idat_chunks = 0u;
+    const uint8_t *single_idat = NULL;
+    uint8_t *idat_buf = NULL;
+    uint8_t *raw_buf = NULL;
+    uint32_t *px;
+    uint8_t ch_count;
+    uint8_t filter_bpp;
+    size_t raw_cap = 0u;
+
+    if (img == NULL || data == NULL || size < 33u || SOL_MEMCMP(data, k_sig, 8u) != 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(img, 0, sizeof(*img));
+    entry_mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+
+    /* Pass 1: validate chunks and gather metadata */
+    while (pos + 12u <= size) {
+        uint32_t len = sol__png_be32(data + pos);
+        const uint8_t *ctype = data + pos + 4u;
+        const uint8_t *cdata = data + pos + 8u;
+        uint32_t file_crc;
+        uint32_t calc_crc;
+
+        if ((size_t)len > size - pos - 12u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        file_crc = sol__png_be32(cdata + len);
+        calc_crc = sol__crc32(ctype, (size_t)len + 4u, 0u);
+        if (file_crc != calc_crc) {
+            return SOL_ERR_INVALID_ARG;
+        }
+
+        if (SOL_MEMCMP(ctype, "IHDR", 4u) == 0) {
+            if (has_ihdr || len != 13u) {
+                return SOL_ERR_INVALID_ARG;
+            }
+            w = (int32_t)sol__png_be32(cdata);
+            h = (int32_t)sol__png_be32(cdata + 4);
+            bit_depth = cdata[8];
+            color_type = cdata[9];
+            interlace = cdata[12];
+            if (w <= 0 || h <= 0 || w > SOL_IMG_MAX_DIM || h > SOL_IMG_MAX_DIM || cdata[10] != 0u ||
+                cdata[11] != 0u || interlace > 1u) {
+                return SOL_ERR_INVALID_ARG;
+            }
+            has_ihdr = true;
+        } else if (SOL_MEMCMP(ctype, "PLTE", 4u) == 0) {
+            if (!has_ihdr || (len % 3u) != 0u || len == 0u || len > 768u) {
+                return SOL_ERR_INVALID_ARG;
+            }
+            plte = cdata;
+            plte_cnt = (size_t)len / 3u;
+        } else if (SOL_MEMCMP(ctype, "tRNS", 4u) == 0) {
+            trns = cdata;
+            trns_len = (size_t)len;
+        } else if (SOL_MEMCMP(ctype, "IDAT", 4u) == 0) {
+            if (!has_ihdr) {
+                return SOL_ERR_INVALID_ARG;
+            }
+            if (idat_chunks == 0u) {
+                single_idat = cdata;
+            }
+            idat_total += (size_t)len;
+            if (idat_total > 64u * 1024u * 1024u) {
+                return SOL_ERR_OUT_OF_BOUNDS;
+            }
+            idat_chunks++;
+        } else if (SOL_MEMCMP(ctype, "IEND", 4u) == 0) {
+            has_iend = true;
+            break;
+        }
+
+        pos += 12u + (size_t)len;
+    }
+
+    if (!has_ihdr || !has_iend || idat_total < 6u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    /* Validate color_type & bit_depth combinations per PNG spec */
+    switch (color_type) {
+    case 0u:
+        if (bit_depth != 1u && bit_depth != 2u && bit_depth != 4u && bit_depth != 8u &&
+            bit_depth != 16u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        ch_count = 1u;
+        break;
+    case 2u:
+        if (bit_depth != 8u && bit_depth != 16u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        ch_count = 3u;
+        break;
+    case 3u:
+        if (plte == NULL ||
+            (bit_depth != 1u && bit_depth != 2u && bit_depth != 4u && bit_depth != 8u)) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        ch_count = 1u;
+        break;
+    case 4u:
+        if (bit_depth != 8u && bit_depth != 16u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        ch_count = 2u;
+        break;
+    case 6u:
+        if (bit_depth != 8u && bit_depth != 16u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        ch_count = 4u;
+        break;
+    default:
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    filter_bpp = (uint8_t)SOL_MAX(1u, ((uint32_t)ch_count * (uint32_t)bit_depth) / 8u);
+
+    /* Allocate permanent output pixels first, then temporary scratch right after */
+    px = sol__img_alloc_pixels(img, w, h, arena);
+    if (px == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    scratch_mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+
+    if (interlace == 0u) {
+        size_t bits_per_row = (size_t)w * (size_t)ch_count * (size_t)bit_depth;
+        size_t row_bytes = (bits_per_row + 7u) / 8u;
+        if (sol__mul_overflow_sz(row_bytes + 1u, (size_t)h, &raw_cap)) {
+            goto fail;
+        }
+    } else {
+        static const int32_t k_x0[7] = {0, 4, 0, 2, 0, 1, 0};
+        static const int32_t k_dx[7] = {8, 8, 4, 4, 2, 2, 1};
+        static const int32_t k_y0[7] = {0, 0, 4, 0, 2, 0, 1};
+        static const int32_t k_dy[7] = {8, 8, 8, 4, 4, 2, 2};
+        int p;
+        for (p = 0; p < 7; ++p) {
+            int32_t pw = (w > k_x0[p]) ? ((w - k_x0[p] + k_dx[p] - 1) / k_dx[p]) : 0;
+            int32_t ph = (h > k_y0[p]) ? ((h - k_y0[p] + k_dy[p] - 1) / k_dy[p]) : 0;
+            if (pw > 0 && ph > 0) {
+                size_t rb = ((size_t)pw * (size_t)ch_count * (size_t)bit_depth + 7u) / 8u;
+                size_t pass_sz;
+                if (sol__mul_overflow_sz(rb + 1u, (size_t)ph, &pass_sz)) {
+                    goto fail;
+                }
+                raw_cap += pass_sz;
+            }
+        }
+    }
+
+    raw_buf = (uint8_t *)sol__tmp_alloc(raw_cap, arena);
+    if (raw_buf == NULL) {
+        goto fail;
+    }
+
+    {
+        const uint8_t *idat_src = single_idat;
+        size_t inflated_len = 0u;
+
+        if (idat_chunks > 1u) {
+            size_t copy_pos = 0u;
+            size_t scan = 8u;
+            idat_buf = (uint8_t *)sol__tmp_alloc(idat_total, arena);
+            if (idat_buf == NULL) {
+                goto fail;
+            }
+            while (scan + 12u <= size) {
+                uint32_t len = sol__png_be32(data + scan);
+                const uint8_t *ctype = data + scan + 4u;
+                const uint8_t *cdata = data + scan + 8u;
+                if (SOL_MEMCMP(ctype, "IDAT", 4u) == 0) {
+                    SOL_MEMCPY(idat_buf + copy_pos, cdata, len);
+                    copy_pos += len;
+                } else if (SOL_MEMCMP(ctype, "IEND", 4u) == 0) {
+                    break;
+                }
+                scan += 12u + (size_t)len;
+            }
+            idat_src = idat_buf;
+        }
+
+        if (!sol__zlib_inflate(idat_src, idat_total, raw_buf, raw_cap, &inflated_len) ||
+            inflated_len != raw_cap) {
+            goto fail;
+        }
+    }
+
+    if (interlace == 0u) {
+        size_t row_bytes = ((size_t)w * (size_t)ch_count * (size_t)bit_depth + 7u) / 8u;
+        size_t u_pos = 0u;
+        size_t r_pos = 0u;
+        int32_t y;
+
+        /* Unfilter using byte stride per scanline */
+        for (y = 0; y < h; ++y) {
+            uint8_t ftype = raw_buf[u_pos++];
+            uint8_t *row = raw_buf + u_pos;
+            const uint8_t *prev = (y > 0) ? (row - 1u - row_bytes) : NULL;
+            size_t i;
+
+            switch (ftype) {
+            case 0u:
+                break;
+            case 1u:
+                for (i = filter_bpp; i < row_bytes; ++i) {
+                    row[i] = (uint8_t)(row[i] + row[i - filter_bpp]);
+                }
+                break;
+            case 2u:
+                if (prev != NULL) {
+                    for (i = 0u; i < row_bytes; ++i) {
+                        row[i] = (uint8_t)(row[i] + prev[i]);
+                    }
+                }
+                break;
+            case 3u:
+                for (i = 0u; i < row_bytes; ++i) {
+                    uint32_t a = (i >= filter_bpp) ? row[i - filter_bpp] : 0u;
+                    uint32_t b = (prev != NULL) ? prev[i] : 0u;
+                    row[i] = (uint8_t)(row[i] + ((a + b) >> 1));
+                }
+                break;
+            case 4u:
+                for (i = 0u; i < row_bytes; ++i) {
+                    uint8_t a = (i >= filter_bpp) ? row[i - filter_bpp] : 0u;
+                    uint8_t b = (prev != NULL) ? prev[i] : 0u;
+                    uint8_t c = (prev != NULL && i >= filter_bpp) ? prev[i - filter_bpp] : 0u;
+                    row[i] = (uint8_t)(row[i] + sol__paeth(a, b, c));
+                }
+                break;
+            default:
+                goto fail;
+            }
+            u_pos += row_bytes;
+        }
+
+        for (y = 0; y < h; ++y) {
+            const uint8_t *row = raw_buf + r_pos + 1u;
+            int32_t x;
+            for (x = 0; x < w; ++x) {
+                px[(size_t)y * (size_t)w + (size_t)x] = sol__png_sample_pixel(
+                    row, x, color_type, bit_depth, plte, plte_cnt, trns, trns_len);
+            }
+            r_pos += 1u + row_bytes;
+        }
+    } else {
+        static const int32_t k_x0[7] = {0, 4, 0, 2, 0, 1, 0};
+        static const int32_t k_dx[7] = {8, 8, 4, 4, 2, 2, 1};
+        static const int32_t k_y0[7] = {0, 0, 4, 0, 2, 0, 1};
+        static const int32_t k_dy[7] = {8, 8, 8, 4, 4, 2, 2};
+        size_t u_pos = 0u;
+        int p;
+
+        for (p = 0; p < 7; ++p) {
+            int32_t pw = (w > k_x0[p]) ? ((w - k_x0[p] + k_dx[p] - 1) / k_dx[p]) : 0;
+            int32_t ph = (h > k_y0[p]) ? ((h - k_y0[p] + k_dy[p] - 1) / k_dy[p]) : 0;
+            if (pw > 0 && ph > 0) {
+                size_t pass_rb = ((size_t)pw * (size_t)ch_count * (size_t)bit_depth + 7u) / 8u;
+                size_t pass_start = u_pos;
+                size_t bpp_pass = filter_bpp;
+                int32_t py;
+
+                if (bit_depth < 8u) {
+                    /* Sub-byte filter stride is 1 byte */
+                    bpp_pass = 1u;
+                }
+                for (py = 0; py < ph; ++py) {
+                    uint8_t ftype = raw_buf[u_pos++];
+                    uint8_t *row = raw_buf + u_pos;
+                    const uint8_t *prev = (py > 0) ? (row - 1u - pass_rb) : NULL;
+                    size_t i;
+
+                    switch (ftype) {
+                    case 0u:
+                        break;
+                    case 1u:
+                        for (i = bpp_pass; i < pass_rb; ++i) {
+                            row[i] = (uint8_t)(row[i] + row[i - bpp_pass]);
+                        }
+                        break;
+                    case 2u:
+                        if (prev != NULL) {
+                            for (i = 0u; i < pass_rb; ++i) {
+                                row[i] = (uint8_t)(row[i] + prev[i]);
+                            }
+                        }
+                        break;
+                    case 3u:
+                        for (i = 0u; i < pass_rb; ++i) {
+                            uint32_t a = (i >= bpp_pass) ? row[i - bpp_pass] : 0u;
+                            uint32_t b = (prev != NULL) ? prev[i] : 0u;
+                            row[i] = (uint8_t)(row[i] + ((a + b) >> 1));
+                        }
+                        break;
+                    case 4u:
+                        for (i = 0u; i < pass_rb; ++i) {
+                            uint8_t a = (i >= bpp_pass) ? row[i - bpp_pass] : 0u;
+                            uint8_t b = (prev != NULL) ? prev[i] : 0u;
+                            uint8_t c = (prev != NULL && i >= bpp_pass) ? prev[i - bpp_pass] : 0u;
+                            row[i] = (uint8_t)(row[i] + sol__paeth(a, b, c));
+                        }
+                        break;
+                    default:
+                        goto fail;
+                    }
+                    u_pos += pass_rb;
+                }
+
+                for (py = 0; py < ph; ++py) {
+                    const uint8_t *row = raw_buf + pass_start + (size_t)py * (1u + pass_rb) + 1u;
+                    int32_t dy = k_y0[p] + py * k_dy[p];
+                    int32_t px_i;
+                    for (px_i = 0; px_i < pw; ++px_i) {
+                        int32_t dx = k_x0[p] + px_i * k_dx[p];
+                        px[(size_t)dy * (size_t)w + (size_t)dx] = sol__png_sample_pixel(
+                            row, px_i, color_type, bit_depth, plte, plte_cnt, trns, trns_len);
+                    }
+                }
+            }
+        }
+    }
+
+    if (arena != NULL) {
+        sol_arena_rewind(arena, scratch_mark);
+    } else {
+        sol__tmp_free(idat_buf, NULL);
+        sol__tmp_free(raw_buf, NULL);
+    }
+    return SOL_OK;
+
+fail:
+    if (arena != NULL) {
+        sol_arena_rewind(arena, entry_mark);
+        SOL_MEMSET(img, 0, sizeof(*img));
+    } else {
+        sol__tmp_free(idat_buf, NULL);
+        sol__tmp_free(raw_buf, NULL);
+        sol_image_destroy(img);
+    }
+    return SOL_ERR_INVALID_ARG;
+}
+
+/* ============================================================================
+ * Stored-DEFLATE PNG Encoder (100% Spec-Compliant RGBA8888, Zero Temp Heap)
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__png_write_chunk(uint8_t *dst, size_t *pos, const char tag[4],
+                                      const uint8_t *payload, size_t len) {
+    sol__png_wbe32(dst + *pos, (uint32_t)len);
+    dst[*pos + 4u] = (uint8_t)tag[0];
+    dst[*pos + 5u] = (uint8_t)tag[1];
+    dst[*pos + 6u] = (uint8_t)tag[2];
+    dst[*pos + 7u] = (uint8_t)tag[3];
+    if (payload != NULL && len > 0u) {
+        SOL_MEMCPY(dst + *pos + 8u, payload, len);
+    }
+    {
+        uint32_t crc = sol__crc32(dst + *pos + 4u, len + 4u, 0u);
+        sol__png_wbe32(dst + *pos + 8u + len, crc);
+    }
+    *pos += 12u + len;
+}
+
+sol_status_t sol_image_encode_png(const sol_surface_t *surf, uint8_t *out_buf, size_t capacity,
+                                  size_t *out_written) {
+    size_t row_bytes;
+    size_t raw_size;
+    size_t n_blocks;
+    size_t idat_payload_len;
+    size_t total;
+    size_t pos = 0u;
+
+    if (surf == NULL || surf->pixels == NULL || surf->width <= 0 || surf->height <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (sol__mul_overflow_sz((size_t)surf->width, 4u, &row_bytes) ||
+        sol__mul_overflow_sz(row_bytes + 1u, (size_t)surf->height, &raw_size)) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    n_blocks = (raw_size + 65534u) / 65535u;
+    if (n_blocks == 0u) {
+        n_blocks = 1u;
+    }
+    idat_payload_len = 2u + n_blocks * 5u + raw_size + 4u;
+    /* 8 sig + 25 IHDR + (12 + idat_payload_len) IDAT + 12 IEND */
+    total = 8u + 25u + 12u + idat_payload_len + 12u;
+
+    if (out_written != NULL) {
+        *out_written = total;
+    }
+    if (out_buf == NULL) {
+        return SOL_OK;
+    }
+    if (capacity < total) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    {
+        static const uint8_t k_sig[8] = {0x89u, 'P', 'N', 'G', 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+        SOL_MEMCPY(out_buf, k_sig, 8u);
+        pos = 8u;
+    }
+
+    /* IHDR */
+    {
+        uint8_t ihdr[13];
+        sol__png_wbe32(ihdr, (uint32_t)surf->width);
+        sol__png_wbe32(ihdr + 4, (uint32_t)surf->height);
+        ihdr[8] = 8u;
+        ihdr[9] = 6u; /* RGBA */
+        ihdr[10] = 0u;
+        ihdr[11] = 0u;
+        ihdr[12] = 0u;
+        sol__png_write_chunk(out_buf, &pos, "IHDR", ihdr, 13u);
+    }
+
+    /* IDAT: write header + stored DEFLATE stream directly in-place */
+    {
+        size_t idat_start = pos;
+        size_t stream_pos;
+
+        sol__png_wbe32(out_buf + pos, (uint32_t)idat_payload_len);
+        out_buf[pos + 4u] = 'I';
+        out_buf[pos + 5u] = 'D';
+        out_buf[pos + 6u] = 'A';
+        out_buf[pos + 7u] = 'T';
+        stream_pos = pos + 8u;
+
+        /* zlib header */
+        out_buf[stream_pos++] = 0x78u;
+        out_buf[stream_pos++] = 0x01u;
+
+        {
+            uint32_t s1 = 1u;
+            uint32_t s2 = 0u;
+            size_t raw_emitted = 0u;
+            size_t block_rem = 0u;
+            int32_t y;
+
+            for (y = 0; y < surf->height; ++y) {
+                const uint32_t *s_row = surf->pixels + (size_t)y * (size_t)surf->stride;
+                size_t byte_idx = 0u;
+                size_t scan_len = row_bytes + 1u;
+
+                while (byte_idx < scan_len) {
+                    uint8_t val;
+                    if (block_rem == 0u) {
+                        size_t rem_all = raw_size - raw_emitted;
+                        uint16_t blk_len = (rem_all > 65535u) ? 65535u : (uint16_t)rem_all;
+                        uint8_t bfinal = (rem_all <= 65535u) ? 1u : 0u;
+                        out_buf[stream_pos++] = bfinal;
+                        out_buf[stream_pos++] = (uint8_t)(blk_len & 0xFFu);
+                        out_buf[stream_pos++] = (uint8_t)((blk_len >> 8) & 0xFFu);
+                        out_buf[stream_pos++] = (uint8_t)((~blk_len) & 0xFFu);
+                        out_buf[stream_pos++] = (uint8_t)(((~blk_len) >> 8) & 0xFFu);
+                        block_rem = blk_len;
+                    }
+
+                    if (byte_idx == 0u) {
+                        val = 0u; /* Filter type 0 (None) */
+                    } else {
+                        size_t px_i = (byte_idx - 1u) >> 2;
+                        size_t ch_i = (byte_idx - 1u) & 3u;
+                        uint32_t c = s_row[px_i];
+                        val = (ch_i == 0u)   ? SOL_COLOR_R(c)
+                              : (ch_i == 1u) ? SOL_COLOR_G(c)
+                              : (ch_i == 2u) ? SOL_COLOR_B(c)
+                                             : SOL_COLOR_A(c);
+                    }
+
+                    out_buf[stream_pos++] = val;
+                    s1 = (s1 + val) % 65521u;
+                    s2 = (s2 + s1) % 65521u;
+                    byte_idx++;
+                    raw_emitted++;
+                    block_rem--;
+                }
+            }
+
+            sol__png_wbe32(out_buf + stream_pos, (s2 << 16) | s1);
+            stream_pos += 4u;
+        }
+
+        {
+            uint32_t crc = sol__crc32(out_buf + idat_start + 4u, idat_payload_len + 4u, 0u);
+            sol__png_wbe32(out_buf + stream_pos, crc);
+            pos = stream_pos + 4u;
+        }
+    }
+
+    /* IEND */
+    sol__png_write_chunk(out_buf, &pos, "IEND", NULL, 0u);
+    return SOL_OK;
+}
+/* === END sol_png.c === */
+
+/* === BEGIN sol_utf8.c === */
+
+bool sol_utf8_next(const char **cursor, const char *end, uint32_t *out_cp) {
+    const uint8_t *p;
+    uint8_t b0;
+
+    if (cursor == NULL || *cursor == NULL || out_cp == NULL) {
+        return false;
+    }
+    if (end != NULL && *cursor >= end) {
+        *out_cp = 0u;
+        return false;
+    }
+
+    p = (const uint8_t *)(*cursor);
+    b0 = p[0];
+    if (end == NULL && b0 == 0u) {
+        *out_cp = 0u;
+        return false;
+    }
+
+    /* 1-byte ASCII */
+    if (b0 < 0x80u) {
+        *cursor = (const char *)(p + 1);
+        *out_cp = (uint32_t)b0;
+        return true;
+    }
+
+    /* 2-byte sequence: C2..DF 80..BF */
+    if (b0 >= 0xC2u && b0 <= 0xDFu) {
+        if ((end == NULL || p + 1 < (const uint8_t *)end) && (p[1] & 0xC0u) == 0x80u) {
+            *out_cp = (((uint32_t)(b0 & 0x1Fu)) << 6) | (uint32_t)(p[1] & 0x3Fu);
+            *cursor = (const char *)(p + 2);
+            return true;
+        }
+        *cursor = (const char *)(p + 1);
+        *out_cp = SOL_UNICODE_REPLACEMENT;
+        return true;
+    }
+
+    /* 3-byte sequence: E0..EF (reject overlong and UTF-16 surrogates D800..DFFF) */
+    if (b0 >= 0xE0u && b0 <= 0xEFu) {
+        if ((end == NULL ? (p[1] != 0u && p[2] != 0u) : (p + 2 < (const uint8_t *)end)) &&
+            (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u) {
+            if ((b0 == 0xE0u && p[1] < 0xA0u) || (b0 == 0xEDu && p[1] >= 0xA0u)) {
+                *cursor = (const char *)(p + 1);
+                *out_cp = SOL_UNICODE_REPLACEMENT;
+                return true;
+            }
+            *out_cp = (((uint32_t)(b0 & 0x0Fu)) << 12) | (((uint32_t)(p[1] & 0x3Fu)) << 6) |
+                      (uint32_t)(p[2] & 0x3Fu);
+            *cursor = (const char *)(p + 3);
+            return true;
+        }
+        *cursor = (const char *)(p + 1);
+        *out_cp = SOL_UNICODE_REPLACEMENT;
+        return true;
+    }
+
+    /* 4-byte sequence: F0..F4 (reject overlong and > U+10FFFF) */
+    if (b0 >= 0xF0u && b0 <= 0xF4u) {
+        if ((end == NULL ? (p[1] != 0u && p[2] != 0u && p[3] != 0u)
+                         : (p + 3 < (const uint8_t *)end)) &&
+            (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
+            if ((b0 == 0xF0u && p[1] < 0x90u) || (b0 == 0xF4u && p[1] > 0x8Fu)) {
+                *cursor = (const char *)(p + 1);
+                *out_cp = SOL_UNICODE_REPLACEMENT;
+                return true;
+            }
+            *out_cp = (((uint32_t)(b0 & 0x07u)) << 18) | (((uint32_t)(p[1] & 0x3Fu)) << 12) |
+                      (((uint32_t)(p[2] & 0x3Fu)) << 6) | (uint32_t)(p[3] & 0x3Fu);
+            *cursor = (const char *)(p + 4);
+            return true;
+        }
+        *cursor = (const char *)(p + 1);
+        *out_cp = SOL_UNICODE_REPLACEMENT;
+        return true;
+    }
+
+    /* Invalid leading/continuation byte */
+    *cursor = (const char *)(p + 1);
+    *out_cp = SOL_UNICODE_REPLACEMENT;
+    return true;
+}
+
+size_t sol_utf8_encode(uint32_t cp, char out_buf[4]) {
+    if (out_buf == NULL) {
+        return 0u;
+    }
+    if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) {
+        cp = SOL_UNICODE_REPLACEMENT;
+    }
+
+    if (cp < 0x80u) {
+        out_buf[0] = (char)cp;
+        return 1u;
+    }
+    if (cp < 0x800u) {
+        out_buf[0] = (char)(0xC0u | (cp >> 6));
+        out_buf[1] = (char)(0x80u | (cp & 0x3Fu));
+        return 2u;
+    }
+    if (cp < 0x10000u) {
+        out_buf[0] = (char)(0xE0u | (cp >> 12));
+        out_buf[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        out_buf[2] = (char)(0x80u | (cp & 0x3Fu));
+        return 3u;
+    }
+
+    out_buf[0] = (char)(0xF0u | (cp >> 18));
+    out_buf[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+    out_buf[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+    out_buf[3] = (char)(0x80u | (cp & 0x3Fu));
+    return 4u;
+}
+
+size_t sol_utf8_strlen(const char *str, size_t byte_len) {
+    const char *p = str;
+    const char *end = (byte_len == (size_t)-1) ? NULL : (str + byte_len);
+    uint32_t cp = 0u;
+    size_t count = 0u;
+
+    if (str == NULL) {
+        return 0u;
+    }
+    while (sol_utf8_next(&p, end, &cp)) {
+        count++;
+    }
+    return count;
+}
+
+size_t sol_utf16_to_utf8(const uint16_t *src, size_t src_len, char *dst, size_t dst_cap) {
+    size_t i = 0u;
+    size_t total_bytes = 0u;
+
+    if (src == NULL) {
+        return 0u;
+    }
+
+    while (i < src_len) {
+        uint32_t w1 = src[i++];
+        uint32_t cp;
+        char tmp[4];
+        size_t n;
+
+        if (w1 == 0u && src_len == (size_t)-1) {
+            break;
+        }
+        if (w1 >= 0xD800u && w1 <= 0xDBFFu) {
+            if (i < src_len && src[i] >= 0xDC00u && src[i] <= 0xDFFFu) {
+                uint32_t w2 = src[i++];
+                cp = 0x10000u + (((w1 - 0xD800u) << 10) | (w2 - 0xDC00u));
+            } else {
+                cp = SOL_UNICODE_REPLACEMENT;
+            }
+        } else if (w1 >= 0xDC00u && w1 <= 0xDFFFu) {
+            cp = SOL_UNICODE_REPLACEMENT;
+        } else {
+            cp = w1;
+        }
+
+        n = sol_utf8_encode(cp, tmp);
+        if (dst != NULL && total_bytes + n < dst_cap) {
+            SOL_MEMCPY(dst + total_bytes, tmp, n);
+        }
+        total_bytes += n;
+    }
+
+    if (dst != NULL && dst_cap > 0u) {
+        size_t term = (total_bytes < dst_cap) ? total_bytes : (dst_cap - 1u);
+        dst[term] = '\0';
+    }
+    return total_bytes;
+}
+
+size_t sol_utf8_to_utf16(const char *src, size_t src_bytes, uint16_t *dst, size_t dst_cap) {
+    const char *p = src;
+    const char *end = (src_bytes == (size_t)-1) ? NULL : (src + src_bytes);
+    uint32_t cp = 0u;
+    size_t total_units = 0u;
+
+    if (src == NULL) {
+        return 0u;
+    }
+
+    while (sol_utf8_next(&p, end, &cp)) {
+        if (cp <= 0xFFFFu) {
+            if (dst != NULL && total_units + 1u < dst_cap) {
+                dst[total_units] = (uint16_t)cp;
+            }
+            total_units += 1u;
+        } else {
+            uint32_t adj = cp - 0x10000u;
+            uint16_t hi = (uint16_t)(0xD800u + (adj >> 10));
+            uint16_t lo = (uint16_t)(0xDC00u + (adj & 0x3FFu));
+            if (dst != NULL && total_units + 2u < dst_cap) {
+                dst[total_units] = hi;
+                dst[total_units + 1u] = lo;
+            }
+            total_units += 2u;
+        }
+    }
+
+    if (dst != NULL && dst_cap > 0u) {
+        size_t term = (total_units < dst_cap) ? total_units : (dst_cap - 1u);
+        dst[term] = 0u;
+    }
+    return total_units;
+}
+
+bool sol_cp_is_ascii(uint32_t cp) {
+    return cp < 0x80u;
+}
+
+bool sol_cp_is_space(uint32_t cp) {
+    return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\v' || cp == '\f' ||
+           cp == 0x00A0u || cp == 0x2002u || cp == 0x2003u || cp == 0x2009u || cp == 0x3000u;
+}
+
+bool sol_cp_is_breakable(uint32_t cp) {
+    if (sol_cp_is_space(cp) || cp == '-' || cp == '/') {
+        return true;
+    }
+    return sol_cp_is_wide(cp);
+}
+
+bool sol_cp_is_zero_width(uint32_t cp) {
+    return cp == 0x200Bu || cp == 0x200Cu || cp == 0x200Du || cp == 0xFEFFu ||
+           (cp >= 0x0300u && cp <= 0x036Fu);
+}
+
+bool sol_cp_is_wide(uint32_t cp) {
+    if (cp >= 0x1100u &&
+        (cp <= 0x115Fu || cp == 0x2329u || cp == 0x232Au || (cp >= 0x2E80u && cp <= 0x303Eu) ||
+         (cp >= 0x3040u && cp <= 0xA4CFu) || (cp >= 0xAC00u && cp <= 0xD7A3u) ||
+         (cp >= 0xF900u && cp <= 0xFAFFu) || (cp >= 0xFE10u && cp <= 0xFE19u) ||
+         (cp >= 0xFE30u && cp <= 0xFE6Fu) || (cp >= 0xFF00u && cp <= 0xFF60u) ||
+         (cp >= 0xFFE0u && cp <= 0xFFE6u) || (cp >= 0x1F300u && cp <= 0x1FAFFu) ||
+         (cp >= 0x20000u && cp <= 0x3FFFDu))) {
+        return true;
+    }
+    return false;
+}
+/* === END sol_utf8.c === */
+
+/* === BEGIN sol_font.c === */
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+    #if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
+        #define _CRT_SECURE_NO_WARNINGS
+    #endif
+    #include <stdio.h>
+#endif
+
+#ifdef _WIN32
+    #include <wchar.h>
+#endif
+
+
+SOL_PRIVATE uint16_t sol__font_le16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+SOL_PRIVATE uint32_t sol__font_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+SOL_PRIVATE int sol__font_hex_val(uint8_t c) {
+    if (c >= '0' && c <= '9') {
+        return (int)(c - '0');
+    }
+    if (c >= 'a' && c <= 'f') {
+        return 10 + (int)(c - 'a');
+    }
+    if (c >= 'A' && c <= 'F') {
+        return 10 + (int)(c - 'A');
+    }
+    return -1;
+}
+
+SOL_PRIVATE void sol__sort_unicode_map(sol_font_map_entry_t *map, size_t count) {
+    size_t gap;
+    if (count < 2u) {
+        return;
+    }
+    for (gap = count / 2u; gap > 0u; gap /= 2u) {
+        size_t i;
+        for (i = gap; i < count; ++i) {
+            sol_font_map_entry_t tmp = map[i];
+            size_t j = i;
+            while (j >= gap && map[j - gap].codepoint > tmp.codepoint) {
+                map[j] = map[j - gap];
+                j -= gap;
+            }
+            map[j] = tmp;
+        }
+    }
+}
+
+SOL_PRIVATE bool sol__bsearch_unicode_map(const sol_font_map_entry_t *map, size_t count,
+                                          uint32_t cp, uint32_t *out_idx) {
+    size_t lo = 0u;
+    size_t hi = count;
+
+    if (map == NULL || count == 0u) {
+        return false;
+    }
+    while (lo < hi) {
+        size_t mid = lo + ((hi - lo) >> 1);
+        uint32_t mid_cp = map[mid].codepoint;
+        if (mid_cp == cp) {
+            *out_idx = map[mid].glyph_index;
+            return true;
+        }
+        if (mid_cp < cp) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    return false;
+}
+
+void sol_font_destroy(sol_font_t *font) {
+    if (font == NULL) {
+        return;
+    }
+    if (font->kind == SOL_FONT_TTF && font->ttf_state != NULL) {
+        sol__ttf_destroy(font);
+    }
+    if (font->owns_memory) {
+        if (font->owned_glyph_data != NULL) {
+            SOL_FREE(font->owned_glyph_data);
+        }
+        if (font->unicode_map != NULL) {
+            SOL_FREE(font->unicode_map);
+        }
+        if (font->glyph_advances != NULL) {
+            SOL_FREE(font->glyph_advances);
+        }
+        if (font->glyph_widths != NULL) {
+            SOL_FREE(font->glyph_widths);
+        }
+        if (font->glyph_heights != NULL) {
+            SOL_FREE(font->glyph_heights);
+        }
+        if (font->glyph_xoff != NULL) {
+            SOL_FREE(font->glyph_xoff);
+        }
+        if (font->glyph_yoff != NULL) {
+            SOL_FREE(font->glyph_yoff);
+        }
+        if (font->glyph_offsets != NULL) {
+            SOL_FREE(font->glyph_offsets);
+        }
+    }
+    SOL_MEMSET(font, 0, sizeof(*font));
+}
+
+void sol_font_set_fallback(sol_font_t *font, sol_font_t *fallback) {
+    if (font == NULL || font == fallback) {
+        return;
+    }
+    font->fallback = fallback;
+}
+
+sol_status_t sol_font_init_bitmap(sol_font_t *font, const uint8_t *glyph_table, int32_t width,
+                                  int32_t height, uint32_t first_cp, uint32_t glyph_count,
+                                  bool lsb_first) {
+    int32_t bpr;
+
+    if (font == NULL || glyph_table == NULL || width <= 0 || height <= 0 || width > 128 ||
+        height > 128 || glyph_count == 0u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    SOL_MEMSET(font, 0, sizeof(*font));
+    bpr = (width + 7) / 8;
+
+    font->kind = SOL_FONT_BITMAP;
+    font->cell_w = width;
+    font->cell_h = height;
+    font->pixel_height = height;
+    font->ascent = height;
+    font->descent = 0;
+    font->line_gap = 2;
+    font->bytes_per_row = bpr;
+    font->glyph_bytes = bpr * height;
+    font->first_cp = first_cp;
+    font->glyph_count = glyph_count;
+    font->lsb_first = lsb_first;
+    font->glyph_data = glyph_table;
+    font->owns_memory = false;
+    return SOL_OK;
+}
+
+/* ============================================================================
+ * PC Screen Font (.psf1 & .psf2) Parser with Full Unicode Tables
+ * ============================================================================ */
+
+sol_status_t sol_font_load_psf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                   sol_arena_t *arena) {
+    size_t entry_mark;
+    bool is_psf2 = false;
+    int32_t w = 8;
+    int32_t h = 0;
+    int32_t bpr = 1;
+    uint32_t glyph_count = 0u;
+    uint32_t charsize = 0u;
+    size_t bmp_offset = 0u;
+    size_t bmp_bytes = 0u;
+    bool has_unicode = false;
+    size_t uni_offset = 0u;
+
+    if (font == NULL || data == NULL || size < 4u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(font, 0, sizeof(*font));
+    entry_mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+
+    if (data[0] == 0x36u && data[1] == 0x04u) {
+        uint8_t mode = data[2];
+        charsize = (uint32_t)data[3];
+        if (charsize == 0u || charsize > 256u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        h = (int32_t)charsize;
+        glyph_count = ((mode & 0x01u) != 0u) ? 512u : 256u;
+        has_unicode = ((mode & 0x06u) != 0u);
+        bmp_offset = 4u;
+    } else if (size >= 32u && data[0] == 0x72u && data[1] == 0xB5u && data[2] == 0x4Au &&
+               data[3] == 0x86u) {
+        uint32_t version = sol__font_le32(data + 4);
+        uint32_t hdr_size = sol__font_le32(data + 8);
+        uint32_t flags = sol__font_le32(data + 12);
+        glyph_count = sol__font_le32(data + 16);
+        charsize = sol__font_le32(data + 20);
+        h = (int32_t)sol__font_le32(data + 24);
+        w = (int32_t)sol__font_le32(data + 28);
+
+        if (version != 0u || hdr_size < 32u || hdr_size > size || glyph_count == 0u ||
+            glyph_count > 65536u || w <= 0 || h <= 0 || w > 128 || h > 128) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        bpr = (w + 7) / 8;
+        if (charsize < (uint32_t)(bpr * h) || charsize > 4096u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        has_unicode = ((flags & 1u) != 0u);
+        bmp_offset = (size_t)hdr_size;
+        is_psf2 = true;
+    } else {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    if (sol__mul_overflow_sz((size_t)glyph_count, (size_t)charsize, &bmp_bytes) ||
+        bmp_bytes > size - bmp_offset) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    uni_offset = bmp_offset + bmp_bytes;
+
+    font->owned_glyph_data = (uint8_t *)sol__tmp_alloc(bmp_bytes, arena);
+    if (font->owned_glyph_data == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    SOL_MEMCPY(font->owned_glyph_data, data + bmp_offset, bmp_bytes);
+    font->glyph_data = font->owned_glyph_data;
+    font->owns_memory = (arena == NULL);
+
+    if (has_unicode && uni_offset < size) {
+        size_t map_count = 0u;
+        size_t pass;
+
+        for (pass = 0u; pass < 2u; ++pass) {
+            size_t p = uni_offset;
+            uint32_t g = 0u;
+            size_t idx = 0u;
+
+            if (pass == 1u && map_count > 0u) {
+                size_t bytes = map_count * sizeof(sol_font_map_entry_t);
+                font->unicode_map = (sol_font_map_entry_t *)sol__tmp_alloc(bytes, arena);
+                if (font->unicode_map == NULL) {
+                    goto fail;
+                }
+                font->unicode_map_count = map_count;
+            }
+
+            if (!is_psf2) {
+                bool in_seq = false;
+                while (p + 2u <= size && g < glyph_count) {
+                    uint16_t u = sol__font_le16(data + p);
+                    p += 2u;
+                    if (u == 0xFFFFu) {
+                        g++;
+                        in_seq = false;
+                    } else if (u == 0xFFFEu) {
+                        in_seq = true;
+                    } else if (!in_seq) {
+                        if (pass == 0u) {
+                            map_count++;
+                        } else if (idx < map_count) {
+                            font->unicode_map[idx].codepoint = (uint32_t)u;
+                            font->unicode_map[idx].glyph_index = g;
+                            idx++;
+                        }
+                    }
+                }
+            } else {
+                bool in_seq = false;
+                while (p < size && g < glyph_count) {
+                    uint8_t b = data[p];
+                    if (b == 0xFFu) {
+                        p++;
+                        g++;
+                        in_seq = false;
+                    } else if (b == 0xFEu) {
+                        p++;
+                        in_seq = true;
+                    } else {
+                        const char *cur = (const char *)(data + p);
+                        const char *end = (const char *)(data + size);
+                        uint32_t cp = 0u;
+                        sol_utf8_next(&cur, end, &cp);
+                        p = (size_t)((const uint8_t *)cur - data);
+                        if (!in_seq && cp != SOL_UNICODE_REPLACEMENT) {
+                            if (pass == 0u) {
+                                map_count++;
+                            } else if (idx < map_count) {
+                                font->unicode_map[idx].codepoint = cp;
+                                font->unicode_map[idx].glyph_index = g;
+                                idx++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        sol__sort_unicode_map(font->unicode_map, font->unicode_map_count);
+    }
+
+    font->kind = SOL_FONT_PSF;
+    font->cell_w = w;
+    font->cell_h = h;
+    font->pixel_height = h;
+    font->ascent = h;
+    font->descent = 0;
+    font->line_gap = 2;
+    font->bytes_per_row = bpr;
+    font->glyph_bytes = (int32_t)charsize;
+    font->first_cp = 0u;
+    font->glyph_count = glyph_count;
+    font->lsb_first = false;
+    return SOL_OK;
+
+fail:
+    if (arena != NULL) {
+        sol_arena_rewind(arena, entry_mark);
+        SOL_MEMSET(font, 0, sizeof(*font));
+    } else {
+        sol_font_destroy(font);
+    }
+    return SOL_ERR_OUT_OF_BOUNDS;
+}
+
+/* ============================================================================
+ * GNU Unifont .hex Parser (8x16 & 16x16 full Unicode bitmap lines)
+ * ============================================================================ */
+
+sol_status_t sol_font_load_hex_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                   sol_arena_t *arena) {
+    size_t entry_mark;
+    size_t count = 0u;
+    size_t total_data_bytes = 0u;
+    size_t pass;
+
+    if (font == NULL || data == NULL || size == 0u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(font, 0, sizeof(*font));
+    entry_mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+
+    for (pass = 0u; pass < 2u; ++pass) {
+        size_t pos = 0u;
+        size_t g_idx = 0u;
+        size_t data_pos = 0u;
+
+        if (pass == 1u) {
+            if (count == 0u || total_data_bytes == 0u) {
+                return SOL_ERR_INVALID_ARG;
+            }
+            font->owned_glyph_data = (uint8_t *)sol__tmp_alloc(total_data_bytes, arena);
+            font->unicode_map =
+                (sol_font_map_entry_t *)sol__tmp_alloc(count * sizeof(sol_font_map_entry_t), arena);
+            font->glyph_widths = (int16_t *)sol__tmp_alloc(count * sizeof(int16_t), arena);
+            font->glyph_offsets = (uint32_t *)sol__tmp_alloc(count * sizeof(uint32_t), arena);
+            if (font->owned_glyph_data == NULL || font->unicode_map == NULL ||
+                font->glyph_widths == NULL || font->glyph_offsets == NULL) {
+                goto fail;
+            }
+            font->glyph_data = font->owned_glyph_data;
+            font->unicode_map_count = count;
+            font->glyph_count = (uint32_t)count;
+            font->owns_memory = (arena == NULL);
+        }
+
+        while (pos < size) {
+            uint32_t cp = 0u;
+            int cp_digits = 0;
+            size_t hex_start;
+            size_t hex_len = 0u;
+
+            while (pos < size && (data[pos] == '\r' || data[pos] == '\n' || data[pos] == ' ')) {
+                pos++;
+            }
+            if (pos >= size) {
+                break;
+            }
+            if (data[pos] == '#') {
+                while (pos < size && data[pos] != '\n') {
+                    pos++;
+                }
+                continue;
+            }
+
+            while (pos < size && data[pos] != ':' && data[pos] != '\n' && data[pos] != '\r') {
+                int hv = sol__font_hex_val(data[pos]);
+                if (hv < 0 || cp_digits >= 6) {
+                    cp_digits = -1;
+                    break;
+                }
+                cp = (cp << 4) | (uint32_t)hv;
+                cp_digits++;
+                pos++;
+            }
+            if (cp_digits <= 0 || pos >= size || data[pos] != ':') {
+                while (pos < size && data[pos] != '\n') {
+                    pos++;
+                }
+                continue;
+            }
+            pos++; /* Skip ':' */
+            hex_start = pos;
+            while (pos < size && sol__font_hex_val(data[pos]) >= 0) {
+                pos++;
+                hex_len++;
+            }
+            while (pos < size && data[pos] != '\n') {
+                pos++;
+            }
+
+            if (hex_len != 32u && hex_len != 64u) {
+                continue;
+            }
+
+            if (pass == 0u) {
+                count++;
+                total_data_bytes += hex_len / 2u;
+            } else if (g_idx < count) {
+                size_t byte_len = hex_len / 2u;
+                size_t k;
+                font->unicode_map[g_idx].codepoint = cp;
+                font->unicode_map[g_idx].glyph_index = (uint32_t)g_idx;
+                font->glyph_widths[g_idx] = (hex_len == 64u) ? 16 : 8;
+                font->glyph_offsets[g_idx] = (uint32_t)data_pos;
+                for (k = 0u; k < byte_len; ++k) {
+                    int hi = sol__font_hex_val(data[hex_start + k * 2u]);
+                    int lo = sol__font_hex_val(data[hex_start + k * 2u + 1u]);
+                    font->owned_glyph_data[data_pos++] = (uint8_t)((hi << 4) | lo);
+                }
+                g_idx++;
+            }
+        }
+    }
+
+    sol__sort_unicode_map(font->unicode_map, font->unicode_map_count);
+    font->kind = SOL_FONT_HEX;
+    font->cell_w = 8;
+    font->cell_h = 16;
+    font->pixel_height = 16;
+    font->ascent = 14;
+    font->descent = 2;
+    font->line_gap = 2;
+    font->lsb_first = false;
+    return SOL_OK;
+
+fail:
+    if (arena != NULL) {
+        sol_arena_rewind(arena, entry_mark);
+        SOL_MEMSET(font, 0, sizeof(*font));
+    } else {
+        sol_font_destroy(font);
+    }
+    return SOL_ERR_OUT_OF_BOUNDS;
+}
+
+/* ============================================================================
+ * BDF Bitmap Font Parser
+ * ============================================================================ */
+
+SOL_PRIVATE bool sol__bdf_next_line(const uint8_t *data, size_t size, size_t *pos,
+                                    const char **out_line, size_t *out_len) {
+    size_t start;
+    if (*pos >= size) {
+        return false;
+    }
+    start = *pos;
+    while (*pos < size && data[*pos] != '\n') {
+        (*pos)++;
+    }
+    *out_line = (const char *)(data + start);
+    *out_len = *pos - start;
+    if (*out_len > 0u && (*out_line)[*out_len - 1u] == '\r') {
+        (*out_len)--;
+    }
+    if (*pos < size && data[*pos] == '\n') {
+        (*pos)++;
+    }
+    return true;
+}
+
+SOL_PRIVATE bool sol__bdf_starts_with(const char *line, size_t len, const char *kw) {
+    size_t klen = 0u;
+    while (kw[klen] != '\0') {
+        klen++;
+    }
+    if (len < klen) {
+        return false;
+    }
+    return SOL_MEMCMP(line, kw, klen) == 0 &&
+           (len == klen || line[klen] == ' ' || line[klen] == '\t');
+}
+
+SOL_PRIVATE bool sol__bdf_parse_int(const char *s, size_t len, size_t *pos, int32_t *out) {
+    int64_t val = 0;
+    int32_t sign = 1;
+    bool any = false;
+
+    while (*pos < len && (s[*pos] == ' ' || s[*pos] == '\t')) {
+        (*pos)++;
+    }
+    if (*pos < len && s[*pos] == '-') {
+        sign = -1;
+        (*pos)++;
+    } else if (*pos < len && s[*pos] == '+') {
+        (*pos)++;
+    }
+    while (*pos < len && s[*pos] >= '0' && s[*pos] <= '9') {
+        val = val * 10 + (int64_t)(s[*pos] - '0');
+        if (val > 1000000) {
+            return false;
+        }
+        (*pos)++;
+        any = true;
+    }
+    if (!any) {
+        return false;
+    }
+    *out = (int32_t)(val * sign);
+    return true;
+}
+
+sol_status_t sol_font_load_bdf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                   sol_arena_t *arena) {
+    size_t entry_mark;
+    size_t glyph_count = 0u;
+    size_t data_bytes = 0u;
+    int32_t fbb_w = 8;
+    int32_t fbb_h = 16;
+    int32_t fbb_xoff = 0;
+    int32_t fbb_yoff = 0;
+    int32_t ascent = 14;
+    int32_t descent = 2;
+    size_t pass;
+
+    if (font == NULL || data == NULL || size < 10u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(font, 0, sizeof(*font));
+    entry_mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+
+    for (pass = 0u; pass < 2u; ++pass) {
+        size_t pos = 0u;
+        const char *line = NULL;
+        size_t len = 0u;
+        bool has_startfont = false;
+        bool in_char = false;
+        bool in_bitmap = false;
+        int32_t cur_cp = -1;
+        int32_t cur_adv = fbb_w;
+        int32_t cur_w = fbb_w;
+        int32_t cur_h = fbb_h;
+        int32_t cur_xoff = fbb_xoff;
+        int32_t cur_yoff = fbb_yoff;
+        int32_t bmp_row = 0;
+        size_t g_idx = 0u;
+        size_t d_pos = 0u;
+
+        if (pass == 1u) {
+            if (glyph_count == 0u || data_bytes == 0u) {
+                return SOL_ERR_INVALID_ARG;
+            }
+            font->owned_glyph_data = (uint8_t *)sol__tmp_alloc(data_bytes, arena);
+            font->unicode_map = (sol_font_map_entry_t *)sol__tmp_alloc(
+                glyph_count * sizeof(sol_font_map_entry_t), arena);
+            font->glyph_advances = (int16_t *)sol__tmp_alloc(glyph_count * sizeof(int16_t), arena);
+            font->glyph_widths = (int16_t *)sol__tmp_alloc(glyph_count * sizeof(int16_t), arena);
+            font->glyph_heights = (int16_t *)sol__tmp_alloc(glyph_count * sizeof(int16_t), arena);
+            font->glyph_xoff = (int16_t *)sol__tmp_alloc(glyph_count * sizeof(int16_t), arena);
+            font->glyph_yoff = (int16_t *)sol__tmp_alloc(glyph_count * sizeof(int16_t), arena);
+            font->glyph_offsets = (uint32_t *)sol__tmp_alloc(glyph_count * sizeof(uint32_t), arena);
+            if (font->owned_glyph_data == NULL || font->unicode_map == NULL ||
+                font->glyph_advances == NULL || font->glyph_widths == NULL ||
+                font->glyph_heights == NULL || font->glyph_xoff == NULL ||
+                font->glyph_yoff == NULL || font->glyph_offsets == NULL) {
+                goto fail;
+            }
+            font->glyph_data = font->owned_glyph_data;
+            font->unicode_map_count = glyph_count;
+            font->glyph_count = (uint32_t)glyph_count;
+            font->owns_memory = (arena == NULL);
+        }
+
+        while (sol__bdf_next_line(data, size, &pos, &line, &len)) {
+            if (!has_startfont) {
+                if (sol__bdf_starts_with(line, len, "STARTFONT")) {
+                    has_startfont = true;
+                } else {
+                    continue;
+                }
+            }
+
+            if (!in_char) {
+                if (sol__bdf_starts_with(line, len, "FONTBOUNDINGBOX")) {
+                    size_t p = 15u;
+                    sol__bdf_parse_int(line, len, &p, &fbb_w);
+                    sol__bdf_parse_int(line, len, &p, &fbb_h);
+                    sol__bdf_parse_int(line, len, &p, &fbb_xoff);
+                    sol__bdf_parse_int(line, len, &p, &fbb_yoff);
+                } else if (sol__bdf_starts_with(line, len, "FONT_ASCENT")) {
+                    size_t p = 11u;
+                    sol__bdf_parse_int(line, len, &p, &ascent);
+                } else if (sol__bdf_starts_with(line, len, "FONT_DESCENT")) {
+                    size_t p = 12u;
+                    sol__bdf_parse_int(line, len, &p, &descent);
+                } else if (sol__bdf_starts_with(line, len, "STARTCHAR")) {
+                    in_char = true;
+                    in_bitmap = false;
+                    cur_cp = -1;
+                    cur_adv = fbb_w;
+                    cur_w = fbb_w;
+                    cur_h = fbb_h;
+                    cur_xoff = fbb_xoff;
+                    cur_yoff = fbb_yoff;
+                    bmp_row = 0;
+                }
+            } else if (!in_bitmap) {
+                if (sol__bdf_starts_with(line, len, "ENCODING")) {
+                    size_t p = 8u;
+                    sol__bdf_parse_int(line, len, &p, &cur_cp);
+                } else if (sol__bdf_starts_with(line, len, "DWIDTH")) {
+                    size_t p = 6u;
+                    sol__bdf_parse_int(line, len, &p, &cur_adv);
+                } else if (sol__bdf_starts_with(line, len, "BBX")) {
+                    size_t p = 3u;
+                    sol__bdf_parse_int(line, len, &p, &cur_w);
+                    sol__bdf_parse_int(line, len, &p, &cur_h);
+                    sol__bdf_parse_int(line, len, &p, &cur_xoff);
+                    sol__bdf_parse_int(line, len, &p, &cur_yoff);
+                } else if (sol__bdf_starts_with(line, len, "BITMAP")) {
+                    in_bitmap = true;
+                    bmp_row = 0;
+                    if (pass == 1u && cur_cp >= 0 && cur_w > 0 && cur_h > 0 && cur_w <= 128 &&
+                        cur_h <= 128 && g_idx < glyph_count) {
+                        font->unicode_map[g_idx].codepoint = (uint32_t)cur_cp;
+                        font->unicode_map[g_idx].glyph_index = (uint32_t)g_idx;
+                        font->glyph_advances[g_idx] = (int16_t)cur_adv;
+                        font->glyph_widths[g_idx] = (int16_t)cur_w;
+                        font->glyph_heights[g_idx] = (int16_t)cur_h;
+                        font->glyph_xoff[g_idx] = (int16_t)cur_xoff;
+                        font->glyph_yoff[g_idx] = (int16_t)cur_yoff;
+                        font->glyph_offsets[g_idx] = (uint32_t)d_pos;
+                    }
+                } else if (sol__bdf_starts_with(line, len, "ENDCHAR")) {
+                    in_char = false;
+                }
+            } else {
+                if (sol__bdf_starts_with(line, len, "ENDCHAR")) {
+                    if (cur_cp >= 0 && cur_w > 0 && cur_h > 0 && cur_w <= 128 && cur_h <= 128) {
+                        size_t bpr = (size_t)((cur_w + 7) / 8);
+                        if (pass == 0u) {
+                            glyph_count++;
+                            data_bytes += bpr * (size_t)cur_h;
+                        } else if (g_idx < glyph_count) {
+                            while (bmp_row < cur_h) {
+                                size_t k;
+                                for (k = 0u; k < bpr; ++k) {
+                                    font->owned_glyph_data[d_pos++] = 0u;
+                                }
+                                bmp_row++;
+                            }
+                            g_idx++;
+                        }
+                    }
+                    in_char = false;
+                    in_bitmap = false;
+                } else if (pass == 1u && cur_cp >= 0 && cur_w > 0 && cur_h > 0 && cur_w <= 128 &&
+                           cur_h <= 128 && bmp_row < cur_h && g_idx < glyph_count) {
+                    size_t bpr = (size_t)((cur_w + 7) / 8);
+                    size_t k;
+                    for (k = 0u; k < bpr; ++k) {
+                        uint8_t byte_val = 0u;
+                        if (k * 2u + 1u < len) {
+                            int hi = sol__font_hex_val((uint8_t)line[k * 2u]);
+                            int lo = sol__font_hex_val((uint8_t)line[k * 2u + 1u]);
+                            if (hi >= 0 && lo >= 0) {
+                                byte_val = (uint8_t)((hi << 4) | lo);
+                            }
+                        }
+                        font->owned_glyph_data[d_pos++] = byte_val;
+                    }
+                    bmp_row++;
+                }
+            }
+        }
+    }
+
+    sol__sort_unicode_map(font->unicode_map, font->unicode_map_count);
+    font->kind = SOL_FONT_BDF;
+    font->cell_w = (fbb_w > 0) ? fbb_w : 8;
+    font->cell_h = (fbb_h > 0) ? fbb_h : 16;
+    font->pixel_height = font->cell_h;
+    font->ascent = ascent;
+    font->descent = descent;
+    font->line_gap = 2;
+    font->lsb_first = false;
+    return SOL_OK;
+
+fail:
+    if (arena != NULL) {
+        sol_arena_rewind(arena, entry_mark);
+        SOL_MEMSET(font, 0, sizeof(*font));
+    } else {
+        sol_font_destroy(font);
+    }
+    return SOL_ERR_OUT_OF_BOUNDS;
+}
+
+/* ============================================================================
+ * Glyph Lookup & Scaled 1bpp / 8-bit Bitmap Drawing
+ * ============================================================================ */
+
+SOL_PRIVATE bool sol__lookup_in_single(const sol_font_t *font, uint32_t cp,
+                                       sol_glyph_bitmap_t *out) {
+    uint32_t g_idx = 0u;
+
+    if (font == NULL || font->kind == SOL_FONT_NONE) {
+        return false;
+    }
+
+    if (font->kind == SOL_FONT_BITMAP) {
+        if (cp < font->first_cp || cp - font->first_cp >= font->glyph_count) {
+            return false;
+        }
+        g_idx = cp - font->first_cp;
+        out->width = font->cell_w;
+        out->height = font->cell_h;
+        out->bearing_x = 0;
+        out->bearing_y = font->ascent;
+        out->advance = font->cell_w;
+        out->pitch = font->bytes_per_row;
+        out->pixels = font->glyph_data + (size_t)g_idx * (size_t)font->glyph_bytes;
+        out->is_1bpp = true;
+        out->lsb_first = font->lsb_first;
+        return true;
+    }
+
+    if (font->kind == SOL_FONT_PSF) {
+        if (font->unicode_map != NULL && font->unicode_map_count > 0u) {
+            if (!sol__bsearch_unicode_map(font->unicode_map, font->unicode_map_count, cp, &g_idx)) {
+                return false;
+            }
+        } else if (cp < font->glyph_count) {
+            g_idx = cp;
+        } else {
+            return false;
+        }
+        if (g_idx >= font->glyph_count) {
+            return false;
+        }
+        out->width = font->cell_w;
+        out->height = font->cell_h;
+        out->bearing_x = 0;
+        out->bearing_y = font->ascent;
+        out->advance = font->cell_w;
+        out->pitch = font->bytes_per_row;
+        out->pixels = font->glyph_data + (size_t)g_idx * (size_t)font->glyph_bytes;
+        out->is_1bpp = true;
+        out->lsb_first = false;
+        return true;
+    }
+
+    if (font->kind == SOL_FONT_HEX) {
+        if (!sol__bsearch_unicode_map(font->unicode_map, font->unicode_map_count, cp, &g_idx) ||
+            g_idx >= font->glyph_count) {
+            return false;
+        }
+        out->width = font->glyph_widths[g_idx];
+        out->height = 16;
+        out->bearing_x = 0;
+        out->bearing_y = font->ascent;
+        out->advance = out->width;
+        out->pitch = (out->width + 7) / 8;
+        out->pixels = font->glyph_data + font->glyph_offsets[g_idx];
+        out->is_1bpp = true;
+        out->lsb_first = false;
+        return true;
+    }
+
+    if (font->kind == SOL_FONT_BDF) {
+        if (!sol__bsearch_unicode_map(font->unicode_map, font->unicode_map_count, cp, &g_idx) ||
+            g_idx >= font->glyph_count) {
+            return false;
+        }
+        out->width = font->glyph_widths[g_idx];
+        out->height = font->glyph_heights[g_idx];
+        out->bearing_x = font->glyph_xoff[g_idx];
+        out->bearing_y = out->height + font->glyph_yoff[g_idx];
+        out->advance = font->glyph_advances[g_idx];
+        out->pitch = (out->width + 7) / 8;
+        out->pixels = font->glyph_data + font->glyph_offsets[g_idx];
+        out->is_1bpp = true;
+        out->lsb_first = false;
+        return true;
+    }
+
+    if (font->kind == SOL_FONT_TTF && font->ttf_state != NULL) {
+        return sol__ttf_lookup_glyph(font->ttf_state, cp, font->pixel_height, out);
+    }
+
+    return false;
+}
+
+bool sol_font_lookup_glyph(const sol_font_t *font, uint32_t codepoint,
+                           sol_glyph_bitmap_t *out_glyph, const sol_font_t **out_font) {
+    const sol_font_t *cur = font;
+    int depth = 0;
+
+    if (font == NULL || out_glyph == NULL) {
+        return false;
+    }
+
+    while (cur != NULL && depth < 8) {
+        if (sol__lookup_in_single(cur, codepoint, out_glyph)) {
+            if (out_font != NULL) {
+                *out_font = cur;
+            }
+            return true;
+        }
+        cur = cur->fallback;
+        depth++;
+    }
+    return false;
+}
+
+bool sol_font_lookup_glyph_sized(sol_font_t *font, uint32_t codepoint, int32_t px_height,
+                                 sol_glyph_bitmap_t *out_glyph, const sol_font_t **out_font) {
+    sol_font_t *cur = font;
+    int depth = 0;
+
+    if (font == NULL || out_glyph == NULL) {
+        return false;
+    }
+
+    while (cur != NULL && depth < 8) {
+        if (cur->kind == SOL_FONT_TTF && cur->ttf_state != NULL) {
+            if (sol__ttf_lookup_glyph(cur->ttf_state, codepoint, px_height, out_glyph)) {
+                if (out_font != NULL) {
+                    *out_font = cur;
+                }
+                return true;
+            }
+        } else if (sol__lookup_in_single(cur, codepoint, out_glyph)) {
+            if (out_font != NULL) {
+                *out_font = cur;
+            }
+            return true;
+        }
+        cur = cur->fallback;
+        depth++;
+    }
+    return false;
+}
+
+void sol_draw_glyph_bitmap(sol_surface_t *surf, int32_t x, int32_t y,
+                           const sol_glyph_bitmap_t *glyph, int32_t scale, sol_color_t color) {
+    int32_t s = (scale < 1) ? 1 : scale;
+    int32_t row;
+
+    if (surf == NULL || surf->pixels == NULL || glyph == NULL || glyph->pixels == NULL ||
+        SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+
+    if (!glyph->is_1bpp) {
+        if (s == 1) {
+            sol_blit_alpha_mask(surf, x, y, glyph->pixels, glyph->width, glyph->height,
+                                glyph->pitch, SOL_RECT(0, 0, glyph->width, glyph->height), color);
+        } else {
+            for (row = 0; row < glyph->height; ++row) {
+                const uint8_t *m_row = glyph->pixels + (size_t)row * (size_t)glyph->pitch;
+                int32_t col;
+                for (col = 0; col < glyph->width; ++col) {
+                    uint8_t cov = m_row[col];
+                    if (cov > 0u) {
+                        uint32_t a = sol__div255((uint32_t)SOL_COLOR_A(color) * (uint32_t)cov);
+                        sol_fill_rect(surf, SOL_RECT(x + col * s, y + row * s, s, s),
+                                      (color & 0x00FFFFFFu) | (a << 24));
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    for (row = 0; row < glyph->height; ++row) {
+        const uint8_t *src_row = glyph->pixels + (size_t)row * (size_t)glyph->pitch;
+        int32_t col;
+
+        for (col = 0; col < glyph->width; ++col) {
+            uint8_t byte_val = src_row[col >> 3];
+            uint8_t bit = glyph->lsb_first ? ((byte_val >> (col & 7)) & 1u)
+                                           : ((byte_val >> (7 - (col & 7))) & 1u);
+            if (bit != 0u) {
+                if (s == 1) {
+                    sol_blend_pixel(surf, x + col, y + row, color);
+                } else {
+                    sol_fill_rect(surf, SOL_RECT(x + col * s, y + row * s, s, s), color);
+                }
+            }
+        }
+    }
+}
+
+#if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(push)
+        #pragma warning(disable : 4996)
+    #endif
+
+SOL_PRIVATE FILE *sol__font_fopen(const char *path, bool write_mode) {
+    #ifdef _WIN32
+    uint16_t u16[1024];
+    wchar_t wpath[1024];
+    size_t plen = sol_utf8_to_utf16(path, (size_t)-1, u16, 1024u);
+    size_t i;
+    if (plen >= 1024u) {
+        return NULL;
+    }
+    for (i = 0u; i <= plen; ++i) {
+        wpath[i] = (wchar_t)u16[i];
+    }
+    return _wfopen(wpath, write_mode ? L"wb" : L"rb");
+    #else
+    return fopen(path, write_mode ? "wb" : "rb");
+    #endif
+}
+
+SOL_PRIVATE sol_status_t sol__read_entire_file(const char *path, uint8_t **out_buf,
+                                               size_t *out_size) {
+    FILE *fp;
+    long fsize;
+    uint8_t *buf;
+
+    if (path == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    fp = sol__font_fopen(path, false);
+    if (fp == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (fseek(fp, 0L, SEEK_END) != 0) {
+        fclose(fp);
+        return SOL_ERR_INVALID_ARG;
+    }
+    fsize = ftell(fp);
+    if (fsize <= 0 || fseek(fp, 0L, SEEK_SET) != 0) {
+        fclose(fp);
+        return SOL_ERR_INVALID_ARG;
+    }
+    buf = (uint8_t *)SOL_MALLOC((size_t)fsize);
+    if (buf == NULL) {
+        fclose(fp);
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    if (fread(buf, 1u, (size_t)fsize, fp) != (size_t)fsize) {
+        SOL_FREE(buf);
+        fclose(fp);
+        return SOL_ERR_INVALID_ARG;
+    }
+    fclose(fp);
+    *out_buf = buf;
+    *out_size = (size_t)fsize;
+    return SOL_OK;
+}
+
+sol_status_t sol_font_load_psf_file(sol_font_t *font, const char *path, sol_arena_t *arena) {
+    uint8_t *buf = NULL;
+    size_t sz = 0u;
+    sol_status_t st = sol__read_entire_file(path, &buf, &sz);
+    if (st != SOL_OK) {
+        return st;
+    }
+    st = sol_font_load_psf_mem(font, buf, sz, arena);
+    SOL_FREE(buf);
+    return st;
+}
+
+sol_status_t sol_font_load_hex_file(sol_font_t *font, const char *path, sol_arena_t *arena) {
+    uint8_t *buf = NULL;
+    size_t sz = 0u;
+    sol_status_t st = sol__read_entire_file(path, &buf, &sz);
+    if (st != SOL_OK) {
+        return st;
+    }
+    st = sol_font_load_hex_mem(font, buf, sz, arena);
+    SOL_FREE(buf);
+    return st;
+}
+
+sol_status_t sol_font_load_bdf_file(sol_font_t *font, const char *path, sol_arena_t *arena) {
+    uint8_t *buf = NULL;
+    size_t sz = 0u;
+    sol_status_t st = sol__read_entire_file(path, &buf, &sz);
+    if (st != SOL_OK) {
+        return st;
+    }
+    st = sol_font_load_bdf_mem(font, buf, sz, arena);
+    SOL_FREE(buf);
+    return st;
+}
+
+sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path, int32_t default_px_height,
+                                    sol_arena_t *arena) {
+    uint8_t *buf = NULL;
+    size_t sz = 0u;
+    sol_status_t st = sol__read_entire_file(path, &buf, &sz);
+    if (st != SOL_OK) {
+        return st;
+    }
+    st = sol_font_load_ttf_mem(font, buf, sz, default_px_height, arena);
+    SOL_FREE(buf);
+    return st;
+}
+
+    #if defined(_MSC_VER) && !defined(__clang__)
+        #pragma warning(pop)
+    #endif
+#endif
+/* === END sol_font.c === */
+
+/* === BEGIN sol_ttf.c === */
+
+/* ============================================================================
+ * Constants & Internal Structures
+ * ============================================================================ */
+
+#define SOL__TTF_ATLAS_W 512
+#define SOL__TTF_ATLAS_H 512
+#define SOL__TTF_CACHE_SLOTS 256
+#define SOL__TTF_MAX_EDGES 4096
+#define SOL__TTF_MAX_GLYPH_DIM 640
+#define SOL__TTF_MAX_COMPOUND 8
+#define SOL__TTF_MAX_SUBR 10
+
+typedef struct sol__ttf_edge {
+    int32_t x0_fp8;
+    int32_t y0_fp8;
+    int32_t x1_fp8;
+    int32_t y1_fp8;
+} sol__ttf_edge_t;
+
+typedef struct sol__ttf_cache_slot {
+    bool valid;
+    uint32_t codepoint;
+    int32_t px_height;
+    int32_t width;
+    int32_t height;
+    int32_t bearing_x;
+    int32_t bearing_y;
+    int32_t advance;
+    int32_t atlas_x;
+    int32_t atlas_y;
+    uint32_t last_used;
+    bool standalone;
+} sol__ttf_cache_slot_t;
+
+typedef struct sol__ttf_cff_index {
+    size_t count;
+    uint8_t off_size;
+    size_t off_array;
+    size_t data_start;
+    size_t end;
+} sol__ttf_cff_index_t;
+
+typedef struct sol__ttf_state {
+    const uint8_t *data;
+    uint8_t *owned_data;
+    size_t size;
+    sol_arena_t *arena;
+    bool owns_memory;
+
+    /* Parsed sfnt table bounds */
+    size_t cmap_sub_off;
+    uint16_t cmap_fmt;
+    size_t loca_off;
+    size_t loca_len;
+    size_t glyf_off;
+    size_t glyf_len;
+    size_t hmtx_off;
+    size_t hmtx_len;
+    size_t kern_off;
+    size_t kern_len;
+
+    uint16_t units_per_em;
+    int16_t loca_fmt;
+    uint16_t num_glyphs;
+    uint16_t num_hmetrics;
+    int16_t ascent;
+    int16_t descent;
+    int16_t line_gap;
+
+    /* OpenType CFF state */
+    bool is_cff;
+    size_t cff_off;
+    size_t cff_end;
+    sol__ttf_cff_index_t cff_charstrings;
+    sol__ttf_cff_index_t cff_gsubrs;
+    sol__ttf_cff_index_t cff_lsubrs;
+    int32_t cff_default_w;
+    int32_t cff_nominal_w;
+
+    /* Atlas + Scratch Rasterization Buffers */
+    uint8_t *atlas;
+    int32_t shelf_x;
+    int32_t shelf_y;
+    int32_t shelf_h;
+    sol__ttf_cache_slot_t slots[SOL__TTF_CACHE_SLOTS];
+    uint32_t use_clock;
+
+    uint8_t *fallback_bmp;
+    size_t fallback_cap;
+
+    sol__ttf_edge_t *edges;
+    size_t edge_count;
+    int32_t *area_row;
+    int32_t *cover_row;
+    size_t row_cap;
+} sol__ttf_state_t;
+
+/* ============================================================================
+ * Big-Endian Bounds-Checked Readers
+ * ============================================================================ */
+
+SOL_PRIVATE uint16_t sol__ttf_u16(const uint8_t *p) {
+    return ((uint16_t)p[0] << 8) | (uint16_t)p[1];
+}
+
+SOL_PRIVATE int16_t sol__ttf_i16(const uint8_t *p) {
+    return (int16_t)sol__ttf_u16(p);
+}
+
+SOL_PRIVATE uint32_t sol__ttf_u32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+SOL_PRIVATE uint32_t sol__ttf_read_off(const uint8_t *p, uint8_t off_size) {
+    uint32_t v = 0u;
+    uint8_t i;
+    for (i = 0u; i < off_size; ++i) {
+        v = (v << 8) | (uint32_t)p[i];
+    }
+    return v;
+}
+
+/* ============================================================================
+ * CFF (Compact Font Format) Helpers
+ * ============================================================================ */
+
+SOL_PRIVATE bool sol__cff_parse_index(const uint8_t *data, size_t size, size_t off,
+                                      sol__ttf_cff_index_t *out) {
+    uint16_t count;
+    uint8_t off_size;
+    size_t off_arr;
+    size_t data_start;
+    uint32_t last_off;
+
+    if (off + 2u > size) {
+        return false;
+    }
+    count = sol__ttf_u16(data + off);
+    if (count == 0u) {
+        out->count = 0u;
+        out->off_size = 0u;
+        out->off_array = off + 2u;
+        out->data_start = off + 2u;
+        out->end = off + 2u;
+        return true;
+    }
+    if (off + 3u > size) {
+        return false;
+    }
+    off_size = data[off + 2u];
+    if (off_size < 1u || off_size > 4u) {
+        return false;
+    }
+    off_arr = off + 3u;
+    if ((size_t)(count + 1u) * (size_t)off_size > size - off_arr) {
+        return false;
+    }
+    data_start = off_arr + (size_t)(count + 1u) * (size_t)off_size - 1u;
+    last_off = sol__ttf_read_off(data + off_arr + (size_t)count * (size_t)off_size, off_size);
+    if (last_off < 1u || (size_t)last_off > size - data_start) {
+        return false;
+    }
+
+    out->count = (size_t)count;
+    out->off_size = off_size;
+    out->off_array = off_arr;
+    out->data_start = data_start;
+    out->end = data_start + (size_t)last_off;
+    return true;
+}
+
+SOL_PRIVATE bool sol__cff_index_get(const uint8_t *data, const sol__ttf_cff_index_t *idx, size_t i,
+                                    size_t *out_off, size_t *out_len) {
+    uint32_t a;
+    uint32_t b;
+
+    if (idx == NULL || i >= idx->count) {
+        return false;
+    }
+    a = sol__ttf_read_off(data + idx->off_array + i * (size_t)idx->off_size, idx->off_size);
+    b = sol__ttf_read_off(data + idx->off_array + (i + 1u) * (size_t)idx->off_size, idx->off_size);
+    if (a < 1u || b < a || idx->data_start + (size_t)b > idx->end) {
+        return false;
+    }
+    *out_off = idx->data_start + (size_t)a;
+    *out_len = (size_t)(b - a);
+    return true;
+}
+
+SOL_PRIVATE bool sol__cff_read_dict_int(const uint8_t *data, size_t end, size_t *pos,
+                                        int32_t *out_val) {
+    uint8_t b0;
+    if (*pos >= end) {
+        return false;
+    }
+    b0 = data[*pos];
+    if (b0 >= 32u && b0 <= 246u) {
+        *pos += 1u;
+        *out_val = (int32_t)b0 - 139;
+        return true;
+    }
+    if (b0 >= 247u && b0 <= 250u && *pos + 1u < end) {
+        uint8_t b1 = data[*pos + 1u];
+        *pos += 2u;
+        *out_val = ((int32_t)(b0 - 247u) * 256) + (int32_t)b1 + 108;
+        return true;
+    }
+    if (b0 >= 251u && b0 <= 254u && *pos + 1u < end) {
+        uint8_t b1 = data[*pos + 1u];
+        *pos += 2u;
+        *out_val = -((int32_t)(b0 - 251u) * 256) - (int32_t)b1 - 108;
+        return true;
+    }
+    if (b0 == 28u && *pos + 2u < end) {
+        *out_val = (int32_t)sol__ttf_i16(data + *pos + 1u);
+        *pos += 3u;
+        return true;
+    }
+    if (b0 == 29u && *pos + 4u < end) {
+        *out_val = (int32_t)sol__ttf_u32(data + *pos + 1u);
+        *pos += 5u;
+        return true;
+    }
+    if (b0 == 30u) {
+        /* Skip BCD real number cleanly */
+        *pos += 1u;
+        while (*pos < end) {
+            uint8_t nib = data[(*pos)++];
+            if ((nib & 0x0Fu) == 0x0Fu || (nib >> 4) == 0x0Fu) {
+                break;
+            }
+        }
+        *out_val = 0;
+        return true;
+    }
+    return false;
+}
+
+SOL_PRIVATE bool sol__cff_parse_dict_ops(const uint8_t *data, size_t off, size_t len,
+                                         size_t cff_base, size_t *charstrings_off,
+                                         size_t *priv_size, size_t *priv_off, size_t *lsubr_rel_off,
+                                         int32_t *def_w, int32_t *nom_w) {
+    size_t pos = off;
+    size_t end = off + len;
+    int32_t stack[48];
+    int sp = 0;
+
+    while (pos < end) {
+        uint8_t b = data[pos];
+        if (b >= 28u) {
+            int32_t val = 0;
+            if (!sol__cff_read_dict_int(data, end, &pos, &val)) {
+                return false;
+            }
+            if (sp < 48) {
+                stack[sp++] = val;
+            }
+        } else {
+            uint16_t op = (uint16_t)b;
+            pos++;
+            if (b == 12u) {
+                if (pos >= end) {
+                    return false;
+                }
+                op = (uint16_t)(0x0C00u | (uint16_t)data[pos++]);
+            }
+            if (op == 17u && sp >= 1 && charstrings_off != NULL && stack[sp - 1] > 0) {
+                *charstrings_off = cff_base + (size_t)stack[sp - 1];
+            } else if (op == 18u && sp >= 2 && priv_size != NULL && priv_off != NULL &&
+                       stack[sp - 2] >= 0 && stack[sp - 1] > 0) {
+                *priv_size = (size_t)stack[sp - 2];
+                *priv_off = cff_base + (size_t)stack[sp - 1];
+            } else if (op == 19u && sp >= 1 && lsubr_rel_off != NULL && stack[sp - 1] > 0) {
+                *lsubr_rel_off = (size_t)stack[sp - 1];
+            } else if (op == 20u && sp >= 1 && def_w != NULL) {
+                *def_w = stack[sp - 1];
+            } else if (op == 21u && sp >= 1 && nom_w != NULL) {
+                *nom_w = stack[sp - 1];
+            }
+            sp = 0;
+        }
+    }
+    return true;
+}
+
+SOL_PRIVATE bool sol__ttf_init_cff(sol__ttf_state_t *st, size_t off, size_t len) {
+    uint8_t hdr_size;
+    sol__ttf_cff_index_t name_idx;
+    sol__ttf_cff_index_t top_idx;
+    sol__ttf_cff_index_t str_idx;
+    size_t top_off = 0u;
+    size_t top_len = 0u;
+    size_t cs_off = 0u;
+    size_t priv_sz = 0u;
+    size_t priv_off = 0u;
+    size_t lsubr_rel = 0u;
+
+    if (len < 4u || off + len > st->size) {
+        return false;
+    }
+    hdr_size = st->data[off + 2u];
+    if (hdr_size < 4u || (size_t)hdr_size > len) {
+        return false;
+    }
+
+    st->cff_off = off;
+    st->cff_end = off + len;
+
+    if (!sol__cff_parse_index(st->data, st->cff_end, off + (size_t)hdr_size, &name_idx) ||
+        !sol__cff_parse_index(st->data, st->cff_end, name_idx.end, &top_idx) ||
+        top_idx.count == 0u ||
+        !sol__cff_parse_index(st->data, st->cff_end, top_idx.end, &str_idx) ||
+        !sol__cff_parse_index(st->data, st->cff_end, str_idx.end, &st->cff_gsubrs)) {
+        return false;
+    }
+
+    if (!sol__cff_index_get(st->data, &top_idx, 0u, &top_off, &top_len)) {
+        return false;
+    }
+
+    if (!sol__cff_parse_dict_ops(st->data, top_off, top_len, off, &cs_off, &priv_sz, &priv_off,
+                                 NULL, NULL, NULL)) {
+        return false;
+    }
+    if (cs_off == 0u || cs_off >= st->cff_end) {
+        return false;
+    }
+    if (!sol__cff_parse_index(st->data, st->cff_end, cs_off, &st->cff_charstrings)) {
+        return false;
+    }
+
+    if (priv_off > 0u && priv_sz > 0u && priv_off + priv_sz <= st->cff_end) {
+        sol__cff_parse_dict_ops(st->data, priv_off, priv_sz, off, NULL, NULL, NULL, &lsubr_rel,
+                                &st->cff_default_w, &st->cff_nominal_w);
+        if (lsubr_rel > 0u && priv_off + lsubr_rel < st->cff_end) {
+            sol__cff_parse_index(st->data, st->cff_end, priv_off + lsubr_rel, &st->cff_lsubrs);
+        }
+    }
+
+    st->is_cff = true;
+    return true;
+}
+
+/* ============================================================================
+ * cmap & kern Lookup
+ * ============================================================================ */
+
+SOL_PRIVATE uint16_t sol__ttf_cmap_lookup(const sol__ttf_state_t *st, uint32_t cp) {
+    const uint8_t *sub = st->data + st->cmap_sub_off;
+    size_t avail = st->size - st->cmap_sub_off;
+
+    if (st->cmap_fmt == 0u) {
+        if (cp < 256u && 6u + cp < avail) {
+            return (uint16_t)sub[6u + cp];
+        }
+        return 0u;
+    }
+
+    if (st->cmap_fmt == 6u) {
+        uint16_t first;
+        uint16_t count;
+        if (avail < 10u) {
+            return 0u;
+        }
+        first = sol__ttf_u16(sub + 6u);
+        count = sol__ttf_u16(sub + 8u);
+        if (cp >= first && cp - first < count && 10u + (size_t)(cp - first) * 2u + 2u <= avail) {
+            return sol__ttf_u16(sub + 10u + (size_t)(cp - first) * 2u);
+        }
+        return 0u;
+    }
+
+    if (st->cmap_fmt == 4u) {
+        uint16_t seg_count_x2;
+        uint16_t seg_count;
+        size_t end_off;
+        size_t start_off;
+        size_t delta_off;
+        size_t range_off;
+        uint16_t i;
+
+        if (cp > 0xFFFFu || avail < 16u) {
+            return 0u;
+        }
+        seg_count_x2 = sol__ttf_u16(sub + 6u);
+        seg_count = seg_count_x2 / 2u;
+        end_off = 14u;
+        start_off = end_off + (size_t)seg_count_x2 + 2u;
+        delta_off = start_off + (size_t)seg_count_x2;
+        range_off = delta_off + (size_t)seg_count_x2;
+        if (range_off + (size_t)seg_count_x2 > avail) {
+            return 0u;
+        }
+
+        for (i = 0u; i < seg_count; ++i) {
+            uint16_t end_c = sol__ttf_u16(sub + end_off + (size_t)i * 2u);
+            if (cp <= end_c) {
+                uint16_t start_c = sol__ttf_u16(sub + start_off + (size_t)i * 2u);
+                if (cp < start_c) {
+                    return 0u;
+                }
+                {
+                    int16_t delta = sol__ttf_i16(sub + delta_off + (size_t)i * 2u);
+                    uint16_t roff = sol__ttf_u16(sub + range_off + (size_t)i * 2u);
+                    if (roff == 0u) {
+                        return (uint16_t)((int32_t)cp + (int32_t)delta);
+                    }
+                    {
+                        size_t g_pos =
+                            range_off + (size_t)i * 2u + (size_t)roff + (size_t)(cp - start_c) * 2u;
+                        uint16_t gid;
+                        if (g_pos + 2u > avail) {
+                            return 0u;
+                        }
+                        gid = sol__ttf_u16(sub + g_pos);
+                        if (gid == 0u) {
+                            return 0u;
+                        }
+                        return (uint16_t)((int32_t)gid + (int32_t)delta);
+                    }
+                }
+            }
+        }
+        return 0u;
+    }
+
+    if (st->cmap_fmt == 12u) {
+        uint32_t n_groups;
+        uint32_t lo = 0u;
+        uint32_t hi;
+
+        if (avail < 16u) {
+            return 0u;
+        }
+        n_groups = sol__ttf_u32(sub + 12u);
+        if ((size_t)n_groups > (avail - 16u) / 12u) {
+            return 0u;
+        }
+        hi = n_groups;
+        while (lo < hi) {
+            uint32_t mid = lo + ((hi - lo) >> 1);
+            const uint8_t *grp = sub + 16u + (size_t)mid * 12u;
+            uint32_t sc = sol__ttf_u32(grp);
+            uint32_t ec = sol__ttf_u32(grp + 4u);
+            if (cp < sc) {
+                hi = mid;
+            } else if (cp > ec) {
+                lo = mid + 1u;
+            } else {
+                uint32_t sg = sol__ttf_u32(grp + 8u);
+                return (uint16_t)(sg + (cp - sc));
+            }
+        }
+    }
+
+    return 0u;
+}
+
+SOL_PRIVATE void sol__ttf_get_hmetrics(const sol__ttf_state_t *st, uint16_t gid, uint16_t *out_adv,
+                                       int16_t *out_lsb) {
+    const uint8_t *hm = st->data + st->hmtx_off;
+
+    if (st->num_hmetrics == 0u || st->hmtx_len < 4u) {
+        *out_adv = st->units_per_em / 2u;
+        *out_lsb = 0;
+        return;
+    }
+
+    if (gid < st->num_hmetrics && ((size_t)gid * 4u + 4u <= st->hmtx_len)) {
+        *out_adv = sol__ttf_u16(hm + (size_t)gid * 4u);
+        *out_lsb = sol__ttf_i16(hm + (size_t)gid * 4u + 2u);
+        return;
+    }
+
+    *out_adv = sol__ttf_u16(hm + (size_t)(st->num_hmetrics - 1u) * 4u);
+    {
+        size_t lsb_off = (size_t)st->num_hmetrics * 4u + (size_t)(gid - st->num_hmetrics) * 2u;
+        *out_lsb = (lsb_off + 2u <= st->hmtx_len) ? sol__ttf_i16(hm + lsb_off) : 0;
+    }
+}
+
+int32_t sol__ttf_get_kerning(const sol_font_t *font, uint32_t cp_left, uint32_t cp_right,
+                             int32_t px_height) {
+    const sol__ttf_state_t *st;
+    uint16_t ntables;
+    size_t pos;
+    uint16_t t;
+    uint16_t g1;
+    uint16_t g2;
+    uint32_t key;
+
+    if (font == NULL || font->ttf_state == NULL || px_height <= 0) {
+        return 0;
+    }
+    st = (const sol__ttf_state_t *)font->ttf_state;
+    if (st->kern_off == 0u || st->kern_len < 4u) {
+        return 0;
+    }
+
+    g1 = sol__ttf_cmap_lookup(st, cp_left);
+    g2 = sol__ttf_cmap_lookup(st, cp_right);
+    if (g1 == 0u || g2 == 0u) {
+        return 0;
+    }
+    key = ((uint32_t)g1 << 16) | (uint32_t)g2;
+
+    ntables = sol__ttf_u16(st->data + st->kern_off + 2u);
+    pos = st->kern_off + 4u;
+
+    for (t = 0u; t < ntables && pos + 6u <= st->kern_off + st->kern_len; ++t) {
+        uint16_t length = sol__ttf_u16(st->data + pos + 2u);
+        uint16_t cov = sol__ttf_u16(st->data + pos + 4u);
+        if (length < 6u || pos + (size_t)length > st->kern_off + st->kern_len) {
+            break;
+        }
+        /* Format 0 horizontal kerning table (cov >> 8 == 0 && (cov & 1) != 0) */
+        if ((cov >> 8) == 0u && (cov & 1u) != 0u && length >= 14u) {
+            uint16_t n_pairs = sol__ttf_u16(st->data + pos + 6u);
+            size_t pairs_off = pos + 14u;
+            uint32_t lo = 0u;
+            uint32_t hi = (uint32_t)n_pairs;
+
+            if ((size_t)n_pairs * 6u <= (size_t)length - 14u) {
+                while (lo < hi) {
+                    uint32_t mid = lo + ((hi - lo) >> 1);
+                    const uint8_t *pr = st->data + pairs_off + (size_t)mid * 6u;
+                    uint32_t pkey = sol__ttf_u32(pr);
+                    if (pkey == key) {
+                        int16_t val = sol__ttf_i16(pr + 4u);
+                        int64_t scaled = ((int64_t)val * (int64_t)px_height);
+                        return (scaled >= 0)
+                                   ? (int32_t)((scaled + st->units_per_em / 2) / st->units_per_em)
+                                   : (int32_t)(-(((-scaled) + st->units_per_em / 2) /
+                                                 st->units_per_em));
+                    }
+                    if (pkey < key) {
+                        lo = mid + 1u;
+                    } else {
+                        hi = mid;
+                    }
+                }
+            }
+        }
+        pos += (size_t)length;
+    }
+    return 0;
+}
+
+/* ============================================================================
+ * Outline Flattening (Quadratic & Cubic Beziers -> Edge List in 24.8 Fixed)
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__ttf_push_edge(sol__ttf_state_t *st, int32_t x0, int32_t y0, int32_t x1,
+                                    int32_t y1) {
+    if (y0 == y1 || st->edge_count >= SOL__TTF_MAX_EDGES) {
+        return;
+    }
+    st->edges[st->edge_count].x0_fp8 = x0;
+    st->edges[st->edge_count].y0_fp8 = y0;
+    st->edges[st->edge_count].x1_fp8 = x1;
+    st->edges[st->edge_count].y1_fp8 = y1;
+    st->edge_count++;
+}
+
+SOL_PRIVATE void sol__ttf_quad_edge(sol__ttf_state_t *st, int32_t x0, int32_t y0, int32_t cx,
+                                    int32_t cy, int32_t x1, int32_t y1) {
+    typedef struct {
+        int64_t x0, y0, cx, cy, x1, y1;
+        int depth;
+    } qseg_t;
+    qseg_t stack[12];
+    int sp = 0;
+
+    stack[0].x0 = x0;
+    stack[0].y0 = y0;
+    stack[0].cx = cx;
+    stack[0].cy = cy;
+    stack[0].x1 = x1;
+    stack[0].y1 = y1;
+    stack[0].depth = 0;
+    sp = 1;
+
+    while (sp > 0) {
+        qseg_t s = stack[--sp];
+        int64_t dx = s.x0 - 2 * s.cx + s.x1;
+        int64_t dy = s.y0 - 2 * s.cy + s.y1;
+        if (dx < 0) {
+            dx = -dx;
+        }
+        if (dy < 0) {
+            dy = -dy;
+        }
+
+        if ((dx + dy) <= 128 || s.depth >= 8 || sp >= 10) {
+            sol__ttf_push_edge(st, (int32_t)s.x0, (int32_t)s.y0, (int32_t)s.x1, (int32_t)s.y1);
+        } else {
+            int64_t q0x = (s.x0 + s.cx) >> 1;
+            int64_t q0y = (s.y0 + s.cy) >> 1;
+            int64_t q1x = (s.cx + s.x1) >> 1;
+            int64_t q1y = (s.cy + s.y1) >> 1;
+            int64_t mx = (q0x + q1x) >> 1;
+            int64_t my = (q0y + q1y) >> 1;
+
+            stack[sp].x0 = mx;
+            stack[sp].y0 = my;
+            stack[sp].cx = q1x;
+            stack[sp].cy = q1y;
+            stack[sp].x1 = s.x1;
+            stack[sp].y1 = s.y1;
+            stack[sp].depth = s.depth + 1;
+            sp++;
+
+            stack[sp].x0 = s.x0;
+            stack[sp].y0 = s.y0;
+            stack[sp].cx = q0x;
+            stack[sp].cy = q0y;
+            stack[sp].x1 = mx;
+            stack[sp].y1 = my;
+            stack[sp].depth = s.depth + 1;
+            sp++;
+        }
+    }
+}
+
+SOL_PRIVATE void sol__ttf_cubic_edge(sol__ttf_state_t *st, int32_t x0, int32_t y0, int32_t c1x,
+                                     int32_t c1y, int32_t c2x, int32_t c2y, int32_t x1,
+                                     int32_t y1) {
+    typedef struct {
+        int64_t x0, y0, c1x, c1y, c2x, c2y, x1, y1;
+        int depth;
+    } cseg_t;
+    cseg_t stack[12];
+    int sp = 0;
+
+    stack[0].x0 = x0;
+    stack[0].y0 = y0;
+    stack[0].c1x = c1x;
+    stack[0].c1y = c1y;
+    stack[0].c2x = c2x;
+    stack[0].c2y = c2y;
+    stack[0].x1 = x1;
+    stack[0].y1 = y1;
+    stack[0].depth = 0;
+    sp = 1;
+
+    while (sp > 0) {
+        cseg_t s = stack[--sp];
+        int64_t d1x = 3 * s.c1x - 2 * s.x0 - s.x1;
+        int64_t d1y = 3 * s.c1y - 2 * s.y0 - s.y1;
+        int64_t d2x = 3 * s.c2x - s.x0 - 2 * s.x1;
+        int64_t d2y = 3 * s.c2y - s.y0 - 2 * s.y1;
+        int64_t e1;
+        int64_t e2;
+
+        if (d1x < 0) {
+            d1x = -d1x;
+        }
+        if (d1y < 0) {
+            d1y = -d1y;
+        }
+        if (d2x < 0) {
+            d2x = -d2x;
+        }
+        if (d2y < 0) {
+            d2y = -d2y;
+        }
+        e1 = d1x + d1y;
+        e2 = d2x + d2y;
+
+        if (SOL_MAX(e1, e2) <= 192 || s.depth >= 8 || sp >= 10) {
+            sol__ttf_push_edge(st, (int32_t)s.x0, (int32_t)s.y0, (int32_t)s.x1, (int32_t)s.y1);
+        } else {
+            int64_t x01 = (s.x0 + s.c1x) >> 1;
+            int64_t y01 = (s.y0 + s.c1y) >> 1;
+            int64_t x12 = (s.c1x + s.c2x) >> 1;
+            int64_t y12 = (s.c1y + s.c2y) >> 1;
+            int64_t x23 = (s.c2x + s.x1) >> 1;
+            int64_t y23 = (s.c2y + s.y1) >> 1;
+            int64_t x012 = (x01 + x12) >> 1;
+            int64_t y012 = (y01 + y12) >> 1;
+            int64_t x123 = (x12 + x23) >> 1;
+            int64_t y123 = (y12 + y23) >> 1;
+            int64_t mx = (x012 + x123) >> 1;
+            int64_t my = (y012 + y123) >> 1;
+
+            stack[sp].x0 = mx;
+            stack[sp].y0 = my;
+            stack[sp].c1x = x123;
+            stack[sp].c1y = y123;
+            stack[sp].c2x = x23;
+            stack[sp].c2y = y23;
+            stack[sp].x1 = s.x1;
+            stack[sp].y1 = s.y1;
+            stack[sp].depth = s.depth + 1;
+            sp++;
+
+            stack[sp].x0 = s.x0;
+            stack[sp].y0 = s.y0;
+            stack[sp].c1x = x01;
+            stack[sp].c1y = y01;
+            stack[sp].c2x = x012;
+            stack[sp].c2y = y012;
+            stack[sp].x1 = mx;
+            stack[sp].y1 = my;
+            stack[sp].depth = s.depth + 1;
+            sp++;
+        }
+    }
+}
+
+/* ============================================================================
+ * TrueType glyf Loader (Simple & Recursive Compound Glyphs)
+ * ============================================================================ */
+
+SOL_PRIVATE int32_t sol__ttf_scale_x(const sol__ttf_state_t *st, int32_t px_height,
+                                     const int32_t xform[6], int32_t fx, int32_t fy) {
+    /* xform in 16.16 fixed-point, font units -> screen 24.8 fp8 */
+    int64_t tx = ((int64_t)xform[0] * (int64_t)fx + (int64_t)xform[1] * (int64_t)fy +
+                  ((int64_t)xform[2] << 16)) >>
+                 16;
+    return (int32_t)((tx * (int64_t)px_height * 256) / (int64_t)st->units_per_em);
+}
+
+SOL_PRIVATE int32_t sol__ttf_scale_y(const sol__ttf_state_t *st, int32_t px_height,
+                                     const int32_t xform[6], int32_t fx, int32_t fy) {
+    int64_t ty = ((int64_t)xform[3] * (int64_t)fx + (int64_t)xform[4] * (int64_t)fy +
+                  ((int64_t)xform[5] << 16)) >>
+                 16;
+    /* Negate Y for screen coordinates (Y grows down) */
+    return (int32_t)((-ty * (int64_t)px_height * 256) / (int64_t)st->units_per_em);
+}
+
+SOL_PRIVATE bool sol__ttf_load_glyf(sol__ttf_state_t *st, uint16_t gid, int32_t px_height,
+                                    const int32_t xform[6], int depth) {
+    uint32_t off0;
+    uint32_t off1;
+    const uint8_t *g;
+    size_t glen;
+    int16_t n_contours;
+
+    if (depth >= SOL__TTF_MAX_COMPOUND || gid >= st->num_glyphs) {
+        return false;
+    }
+
+    if (st->loca_fmt == 0) {
+        size_t lpos = (size_t)gid * 2u;
+        if (lpos + 4u > st->loca_len) {
+            return false;
+        }
+        off0 = (uint32_t)sol__ttf_u16(st->data + st->loca_off + lpos) * 2u;
+        off1 = (uint32_t)sol__ttf_u16(st->data + st->loca_off + lpos + 2u) * 2u;
+    } else {
+        size_t lpos = (size_t)gid * 4u;
+        if (lpos + 8u > st->loca_len) {
+            return false;
+        }
+        off0 = sol__ttf_u32(st->data + st->loca_off + lpos);
+        off1 = sol__ttf_u32(st->data + st->loca_off + lpos + 4u);
+    }
+
+    if (off0 == off1) {
+        return true; /* Empty glyph (e.g., space) */
+    }
+    if (off0 > off1 || off1 > st->glyf_len || off1 - off0 < 10u) {
+        return false;
+    }
+
+    g = st->data + st->glyf_off + off0;
+    glen = (size_t)(off1 - off0);
+    n_contours = sol__ttf_i16(g);
+
+    if (n_contours > 0) {
+        uint16_t nc = (uint16_t)n_contours;
+        size_t pos = 10u;
+        uint16_t last_pt;
+        uint16_t n_pts;
+        uint16_t instr_len;
+        uint8_t flags_buf[512];
+        int16_t xs_buf[512];
+        int16_t ys_buf[512];
+        uint16_t i;
+
+        if (pos + (size_t)nc * 2u + 2u > glen) {
+            return false;
+        }
+        last_pt = sol__ttf_u16(g + pos + (size_t)(nc - 1u) * 2u);
+        if (last_pt >= 512u) {
+            return false;
+        }
+        n_pts = (uint16_t)(last_pt + 1u);
+        pos += (size_t)nc * 2u;
+        instr_len = sol__ttf_u16(g + pos);
+        pos += 2u;
+        if (pos + (size_t)instr_len > glen) {
+            return false;
+        }
+        pos += (size_t)instr_len;
+
+        /* Unpack flags */
+        i = 0u;
+        while (i < n_pts) {
+            uint8_t fl;
+            if (pos >= glen) {
+                return false;
+            }
+            fl = g[pos++];
+            flags_buf[i++] = fl;
+            if ((fl & 0x08u) != 0u) {
+                uint8_t rep;
+                uint8_t k;
+                if (pos >= glen) {
+                    return false;
+                }
+                rep = g[pos++];
+                for (k = 0u; k < rep && i < n_pts; ++k) {
+                    flags_buf[i++] = fl;
+                }
+            }
+        }
+
+        /* Unpack X coordinates */
+        {
+            int32_t cx = 0;
+            for (i = 0u; i < n_pts; ++i) {
+                uint8_t fl = flags_buf[i];
+                if ((fl & 0x02u) != 0u) {
+                    uint8_t dx;
+                    if (pos >= glen) {
+                        return false;
+                    }
+                    dx = g[pos++];
+                    cx += ((fl & 0x10u) != 0u) ? (int32_t)dx : -(int32_t)dx;
+                } else if ((fl & 0x10u) == 0u) {
+                    if (pos + 2u > glen) {
+                        return false;
+                    }
+                    cx += (int32_t)sol__ttf_i16(g + pos);
+                    pos += 2u;
+                }
+                xs_buf[i] = (int16_t)cx;
+            }
+        }
+
+        /* Unpack Y coordinates */
+        {
+            int32_t cy = 0;
+            for (i = 0u; i < n_pts; ++i) {
+                uint8_t fl = flags_buf[i];
+                if ((fl & 0x04u) != 0u) {
+                    uint8_t dy;
+                    if (pos >= glen) {
+                        return false;
+                    }
+                    dy = g[pos++];
+                    cy += ((fl & 0x20u) != 0u) ? (int32_t)dy : -(int32_t)dy;
+                } else if ((fl & 0x20u) == 0u) {
+                    if (pos + 2u > glen) {
+                        return false;
+                    }
+                    cy += (int32_t)sol__ttf_i16(g + pos);
+                    pos += 2u;
+                }
+                ys_buf[i] = (int16_t)cy;
+            }
+        }
+
+        /* Convert contours into quadratic / linear edges */
+        {
+            uint16_t start_pt = 0u;
+            uint16_t c;
+
+            for (c = 0u; c < nc; ++c) {
+                uint16_t end_pt = sol__ttf_u16(g + 10u + (size_t)c * 2u);
+                uint16_t count;
+                int32_t sx;
+                int32_t sy;
+                int32_t cx = 0;
+                int32_t cy = 0;
+                bool has_off = false;
+                uint16_t k;
+
+                if (end_pt < start_pt || end_pt >= n_pts) {
+                    return false;
+                }
+                count = (uint16_t)(end_pt - start_pt + 1u);
+                if (count < 2u) {
+                    start_pt = (uint16_t)(end_pt + 1u);
+                    continue;
+                }
+
+                /* Determine initial on-curve point */
+                {
+                    uint16_t p0 = start_pt;
+                    uint16_t plast = end_pt;
+                    bool on0 = (flags_buf[p0] & 1u) != 0u;
+                    bool on_last = (flags_buf[plast] & 1u) != 0u;
+                    uint16_t start_k;
+
+                    if (on0) {
+                        sx = sol__ttf_scale_x(st, px_height, xform, xs_buf[p0], ys_buf[p0]);
+                        sy = sol__ttf_scale_y(st, px_height, xform, xs_buf[p0], ys_buf[p0]);
+                        start_k = 1u;
+                    } else if (on_last) {
+                        sx = sol__ttf_scale_x(st, px_height, xform, xs_buf[plast], ys_buf[plast]);
+                        sy = sol__ttf_scale_y(st, px_height, xform, xs_buf[plast], ys_buf[plast]);
+                        start_k = 0u;
+                    } else {
+                        int32_t mx = ((int32_t)xs_buf[p0] + (int32_t)xs_buf[plast]) >> 1;
+                        int32_t my = ((int32_t)ys_buf[p0] + (int32_t)ys_buf[plast]) >> 1;
+                        sx = sol__ttf_scale_x(st, px_height, xform, mx, my);
+                        sy = sol__ttf_scale_y(st, px_height, xform, mx, my);
+                        start_k = 0u;
+                    }
+
+                    {
+                        int32_t cur_x = sx;
+                        int32_t cur_y = sy;
+
+                        for (k = start_k; k < count; ++k) {
+                            uint16_t idx = (uint16_t)(start_pt + k);
+                            int32_t px =
+                                sol__ttf_scale_x(st, px_height, xform, xs_buf[idx], ys_buf[idx]);
+                            int32_t py =
+                                sol__ttf_scale_y(st, px_height, xform, xs_buf[idx], ys_buf[idx]);
+                            bool on_c = (flags_buf[idx] & 1u) != 0u;
+
+                            if (on_c) {
+                                if (has_off) {
+                                    sol__ttf_quad_edge(st, cur_x, cur_y, cx, cy, px, py);
+                                    has_off = false;
+                                } else {
+                                    sol__ttf_push_edge(st, cur_x, cur_y, px, py);
+                                }
+                                cur_x = px;
+                                cur_y = py;
+                            } else {
+                                if (has_off) {
+                                    int32_t mx = (cx + px) >> 1;
+                                    int32_t my = (cy + py) >> 1;
+                                    sol__ttf_quad_edge(st, cur_x, cur_y, cx, cy, mx, my);
+                                    cur_x = mx;
+                                    cur_y = my;
+                                }
+                                cx = px;
+                                cy = py;
+                                has_off = true;
+                            }
+                        }
+
+                        /* Close contour back to (sx, sy) */
+                        if (has_off) {
+                            sol__ttf_quad_edge(st, cur_x, cur_y, cx, cy, sx, sy);
+                        } else {
+                            sol__ttf_push_edge(st, cur_x, cur_y, sx, sy);
+                        }
+                    }
+                }
+                start_pt = (uint16_t)(end_pt + 1u);
+            }
+        }
+        return true;
+    }
+
+    if (n_contours < 0) {
+        size_t pos = 10u;
+        uint16_t cflags;
+        do {
+            uint16_t comp_gid;
+            int32_t arg1;
+            int32_t arg2;
+            int32_t cxform[6] = {SOL_FX16_ONE, 0, 0, 0, SOL_FX16_ONE, 0};
+
+            if (pos + 4u > glen) {
+                return false;
+            }
+            cflags = sol__ttf_u16(g + pos);
+            comp_gid = sol__ttf_u16(g + pos + 2u);
+            pos += 4u;
+
+            if ((cflags & 0x0001u) != 0u) {
+                if (pos + 4u > glen) {
+                    return false;
+                }
+                arg1 = (int32_t)sol__ttf_i16(g + pos);
+                arg2 = (int32_t)sol__ttf_i16(g + pos + 2u);
+                pos += 4u;
+            } else {
+                if (pos + 2u > glen) {
+                    return false;
+                }
+                arg1 = (int32_t)(int8_t)g[pos];
+                arg2 = (int32_t)(int8_t)g[pos + 1u];
+                pos += 2u;
+            }
+
+            if ((cflags & 0x0002u) != 0u) {
+                cxform[2] = arg1;
+                cxform[5] = arg2;
+            }
+
+            if ((cflags & 0x0008u) != 0u) {
+                if (pos + 2u > glen) {
+                    return false;
+                }
+                cxform[0] = (int32_t)sol__ttf_i16(g + pos) * 4;
+                cxform[4] = cxform[0];
+                pos += 2u;
+            } else if ((cflags & 0x0040u) != 0u) {
+                if (pos + 4u > glen) {
+                    return false;
+                }
+                cxform[0] = (int32_t)sol__ttf_i16(g + pos) * 4;
+                cxform[4] = (int32_t)sol__ttf_i16(g + pos + 2u) * 4;
+                pos += 4u;
+            } else if ((cflags & 0x0080u) != 0u) {
+                if (pos + 8u > glen) {
+                    return false;
+                }
+                cxform[0] = (int32_t)sol__ttf_i16(g + pos) * 4;
+                cxform[3] = (int32_t)sol__ttf_i16(g + pos + 2u) * 4;
+                cxform[1] = (int32_t)sol__ttf_i16(g + pos + 4u) * 4;
+                cxform[4] = (int32_t)sol__ttf_i16(g + pos + 6u) * 4;
+                pos += 8u;
+            }
+
+            /* Compose parent xform * cxform */
+            {
+                int32_t combined[6];
+                combined[0] =
+                    sol__fx16_mul(xform[0], cxform[0]) + sol__fx16_mul(xform[1], cxform[3]);
+                combined[1] =
+                    sol__fx16_mul(xform[0], cxform[1]) + sol__fx16_mul(xform[1], cxform[4]);
+                combined[2] =
+                    (int32_t)(((int64_t)xform[0] * cxform[2] + (int64_t)xform[1] * cxform[5]) >>
+                              16) +
+                    xform[2];
+                combined[3] =
+                    sol__fx16_mul(xform[3], cxform[0]) + sol__fx16_mul(xform[4], cxform[3]);
+                combined[4] =
+                    sol__fx16_mul(xform[3], cxform[1]) + sol__fx16_mul(xform[4], cxform[4]);
+                combined[5] =
+                    (int32_t)(((int64_t)xform[3] * cxform[2] + (int64_t)xform[4] * cxform[5]) >>
+                              16) +
+                    xform[5];
+
+                if (!sol__ttf_load_glyf(st, comp_gid, px_height, combined, depth + 1)) {
+                    return false;
+                }
+            }
+        } while ((cflags & 0x0020u) != 0u);
+    }
+
+    return true;
+}
+
+/* ============================================================================
+ * OpenType CFF Type 2 Charstring VM (Cubic Beziers -> Edge List)
+ * ============================================================================ */
+
+typedef struct sol__cff_vm {
+    sol__ttf_state_t *st;
+    int32_t px_height;
+    int32_t stack[48];
+    int sp;
+    int32_t x;
+    int32_t y;
+    int32_t start_x;
+    int32_t start_y;
+    bool open_path;
+    bool has_width;
+    int n_stems;
+    int32_t adv_units;
+} sol__cff_vm_t;
+
+SOL_PRIVATE int32_t sol__cff_sx(const sol__cff_vm_t *vm, int32_t fx) {
+    return (int32_t)(((int64_t)fx * (int64_t)vm->px_height * 256) / (int64_t)vm->st->units_per_em);
+}
+
+SOL_PRIVATE int32_t sol__cff_sy(const sol__cff_vm_t *vm, int32_t fy) {
+    return (int32_t)((-(int64_t)fy * (int64_t)vm->px_height * 256) / (int64_t)vm->st->units_per_em);
+}
+
+SOL_PRIVATE void sol__cff_close_contour(sol__cff_vm_t *vm) {
+    if (vm->open_path) {
+        sol__ttf_push_edge(vm->st, sol__cff_sx(vm, vm->x), sol__cff_sy(vm, vm->y),
+                           sol__cff_sx(vm, vm->start_x), sol__cff_sy(vm, vm->start_y));
+        vm->open_path = false;
+    }
+}
+
+SOL_PRIVATE void sol__cff_line(sol__cff_vm_t *vm, int32_t dx, int32_t dy) {
+    int32_t nx = vm->x + dx;
+    int32_t ny = vm->y + dy;
+    sol__ttf_push_edge(vm->st, sol__cff_sx(vm, vm->x), sol__cff_sy(vm, vm->y), sol__cff_sx(vm, nx),
+                       sol__cff_sy(vm, ny));
+    vm->x = nx;
+    vm->y = ny;
+}
+
+SOL_PRIVATE void sol__cff_curve(sol__cff_vm_t *vm, int32_t dx1, int32_t dy1, int32_t dx2,
+                                int32_t dy2, int32_t dx3, int32_t dy3) {
+    int32_t c1x = vm->x + dx1;
+    int32_t c1y = vm->y + dy1;
+    int32_t c2x = c1x + dx2;
+    int32_t c2y = c1y + dy2;
+    int32_t nx = c2x + dx3;
+    int32_t ny = c2y + dy3;
+
+    sol__ttf_cubic_edge(vm->st, sol__cff_sx(vm, vm->x), sol__cff_sy(vm, vm->y),
+                        sol__cff_sx(vm, c1x), sol__cff_sy(vm, c1y), sol__cff_sx(vm, c2x),
+                        sol__cff_sy(vm, c2y), sol__cff_sx(vm, nx), sol__cff_sy(vm, ny));
+    vm->x = nx;
+    vm->y = ny;
+}
+
+SOL_PRIVATE int sol__cff_clear_width(sol__cff_vm_t *vm, int expected_odd) {
+    if (!vm->has_width && (vm->sp & 1) == expected_odd) {
+        vm->adv_units = vm->st->cff_nominal_w + vm->stack[0];
+        vm->has_width = true;
+        return 1;
+    }
+    vm->has_width = true;
+    return 0;
+}
+
+SOL_PRIVATE bool sol__cff_exec(sol__cff_vm_t *vm, size_t off, size_t len, int depth) {
+    const uint8_t *cs = vm->st->data;
+    size_t pos = off;
+    size_t end = off + len;
+
+    if (depth >= SOL__TTF_MAX_SUBR || end > vm->st->cff_end) {
+        return false;
+    }
+
+    while (pos < end) {
+        uint8_t b0 = cs[pos++];
+        if (b0 >= 32u && b0 <= 246u) {
+            if (vm->sp < 48) {
+                vm->stack[vm->sp++] = (int32_t)b0 - 139;
+            }
+            continue;
+        }
+        if (b0 >= 247u && b0 <= 250u) {
+            if (pos >= end) {
+                return false;
+            }
+            if (vm->sp < 48) {
+                vm->stack[vm->sp++] = ((int32_t)(b0 - 247u) * 256) + (int32_t)cs[pos] + 108;
+            }
+            pos++;
+            continue;
+        }
+        if (b0 >= 251u && b0 <= 254u) {
+            if (pos >= end) {
+                return false;
+            }
+            if (vm->sp < 48) {
+                vm->stack[vm->sp++] = -((int32_t)(b0 - 251u) * 256) - (int32_t)cs[pos] - 108;
+            }
+            pos++;
+            continue;
+        }
+        if (b0 == 28u) {
+            if (pos + 2u > end) {
+                return false;
+            }
+            if (vm->sp < 48) {
+                vm->stack[vm->sp++] = (int32_t)sol__ttf_i16(cs + pos);
+            }
+            pos += 2u;
+            continue;
+        }
+        if (b0 == 255u) {
+            if (pos + 4u > end) {
+                return false;
+            }
+            if (vm->sp < 48) {
+                /* 16.16 fixed -> rounded integer font units */
+                vm->stack[vm->sp++] = (int32_t)sol__ttf_u32(cs + pos) >> 16;
+            }
+            pos += 4u;
+            continue;
+        }
+
+        /* Operators */
+        switch (b0) {
+        case 1u:  /* hstem */
+        case 3u:  /* vstem */
+        case 18u: /* hstemhm */
+        case 23u: /* vstemhm */ {
+            int s_idx = sol__cff_clear_width(vm, 1);
+            vm->n_stems += (vm->sp - s_idx) / 2;
+            vm->sp = 0;
+            break;
+        }
+        case 19u: /* hintmask */
+        case 20u: /* cntrmask */ {
+            int s_idx = sol__cff_clear_width(vm, 1);
+            int mask_bytes;
+            vm->n_stems += (vm->sp - s_idx) / 2;
+            vm->sp = 0;
+            mask_bytes = (vm->n_stems + 7) / 8;
+            if (pos + (size_t)mask_bytes > end) {
+                return false;
+            }
+            pos += (size_t)mask_bytes;
+            break;
+        }
+        case 21u: /* rmoveto */ {
+            int s = sol__cff_clear_width(vm, 1);
+            if (vm->sp - s < 2) {
+                return false;
+            }
+            sol__cff_close_contour(vm);
+            vm->x += vm->stack[s];
+            vm->y += vm->stack[s + 1];
+            vm->start_x = vm->x;
+            vm->start_y = vm->y;
+            vm->open_path = true;
+            vm->sp = 0;
+            break;
+        }
+        case 22u: /* hmoveto */ {
+            int s = sol__cff_clear_width(vm, 0);
+            if (vm->sp - s < 1) {
+                return false;
+            }
+            sol__cff_close_contour(vm);
+            vm->x += vm->stack[s];
+            vm->start_x = vm->x;
+            vm->start_y = vm->y;
+            vm->open_path = true;
+            vm->sp = 0;
+            break;
+        }
+        case 4u: /* vmoveto */ {
+            int s = sol__cff_clear_width(vm, 0);
+            if (vm->sp - s < 1) {
+                return false;
+            }
+            sol__cff_close_contour(vm);
+            vm->y += vm->stack[s];
+            vm->start_x = vm->x;
+            vm->start_y = vm->y;
+            vm->open_path = true;
+            vm->sp = 0;
+            break;
+        }
+        case 5u: /* rlineto */ {
+            int i;
+            for (i = 0; i + 1 < vm->sp; i += 2) {
+                sol__cff_line(vm, vm->stack[i], vm->stack[i + 1]);
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 6u: /* hlineto */ {
+            int i;
+            for (i = 0; i < vm->sp; ++i) {
+                if ((i & 1) == 0) {
+                    sol__cff_line(vm, vm->stack[i], 0);
+                } else {
+                    sol__cff_line(vm, 0, vm->stack[i]);
+                }
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 7u: /* vlineto */ {
+            int i;
+            for (i = 0; i < vm->sp; ++i) {
+                if ((i & 1) == 0) {
+                    sol__cff_line(vm, 0, vm->stack[i]);
+                } else {
+                    sol__cff_line(vm, vm->stack[i], 0);
+                }
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 8u: /* rrcurveto */ {
+            int i;
+            for (i = 0; i + 5 < vm->sp; i += 6) {
+                sol__cff_curve(vm, vm->stack[i], vm->stack[i + 1], vm->stack[i + 2],
+                               vm->stack[i + 3], vm->stack[i + 4], vm->stack[i + 5]);
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 27u: /* hhcurveto */ {
+            int i = 0;
+            int32_t dy1 = 0;
+            if ((vm->sp & 1) != 0 && vm->sp >= 5) {
+                dy1 = vm->stack[i++];
+            }
+            for (; i + 3 < vm->sp; i += 4) {
+                sol__cff_curve(vm, vm->stack[i], dy1, vm->stack[i + 1], vm->stack[i + 2],
+                               vm->stack[i + 3], 0);
+                dy1 = 0;
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 26u: /* vvcurveto */ {
+            int i = 0;
+            int32_t dx1 = 0;
+            if ((vm->sp & 1) != 0 && vm->sp >= 5) {
+                dx1 = vm->stack[i++];
+            }
+            for (; i + 3 < vm->sp; i += 4) {
+                sol__cff_curve(vm, dx1, vm->stack[i], vm->stack[i + 1], vm->stack[i + 2], 0,
+                               vm->stack[i + 3]);
+                dx1 = 0;
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 30u: /* vhcurveto */ {
+            int i = 0;
+            bool vert = true;
+            while (i + 3 < vm->sp) {
+                int32_t last = (i + 5 == vm->sp) ? vm->stack[i + 4] : 0;
+                if (vert) {
+                    sol__cff_curve(vm, 0, vm->stack[i], vm->stack[i + 1], vm->stack[i + 2],
+                                   vm->stack[i + 3], last);
+                } else {
+                    sol__cff_curve(vm, vm->stack[i], 0, vm->stack[i + 1], vm->stack[i + 2], last,
+                                   vm->stack[i + 3]);
+                }
+                i += 4 + ((i + 5 == vm->sp) ? 1 : 0);
+                vert = !vert;
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 31u: /* hvcurveto */ {
+            int i = 0;
+            bool horiz = true;
+            while (i + 3 < vm->sp) {
+                int32_t last = (i + 5 == vm->sp) ? vm->stack[i + 4] : 0;
+                if (horiz) {
+                    sol__cff_curve(vm, vm->stack[i], 0, vm->stack[i + 1], vm->stack[i + 2], last,
+                                   vm->stack[i + 3]);
+                } else {
+                    sol__cff_curve(vm, 0, vm->stack[i], vm->stack[i + 1], vm->stack[i + 2],
+                                   vm->stack[i + 3], last);
+                }
+                i += 4 + ((i + 5 == vm->sp) ? 1 : 0);
+                horiz = !horiz;
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 24u: /* rcurveline */ {
+            int i;
+            for (i = 0; i + 7 < vm->sp; i += 6) {
+                sol__cff_curve(vm, vm->stack[i], vm->stack[i + 1], vm->stack[i + 2],
+                               vm->stack[i + 3], vm->stack[i + 4], vm->stack[i + 5]);
+            }
+            if (i + 1 < vm->sp) {
+                sol__cff_line(vm, vm->stack[i], vm->stack[i + 1]);
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 25u: /* rlinecurve */ {
+            int i;
+            for (i = 0; i + 7 < vm->sp; i += 2) {
+                sol__cff_line(vm, vm->stack[i], vm->stack[i + 1]);
+            }
+            if (i + 5 < vm->sp) {
+                sol__cff_curve(vm, vm->stack[i], vm->stack[i + 1], vm->stack[i + 2],
+                               vm->stack[i + 3], vm->stack[i + 4], vm->stack[i + 5]);
+            }
+            vm->sp = 0;
+            break;
+        }
+        case 10u: /* callsubr */
+        case 29u: /* callgsubr */ {
+            const sol__ttf_cff_index_t *sub_idx =
+                (b0 == 10u) ? &vm->st->cff_lsubrs : &vm->st->cff_gsubrs;
+            int32_t bias;
+            int32_t sub_num;
+            size_t sub_off = 0u;
+            size_t sub_len = 0u;
+
+            if (vm->sp < 1 || sub_idx->count == 0u) {
+                return false;
+            }
+            bias = (sub_idx->count < 1240u) ? 107 : ((sub_idx->count < 33900u) ? 1131 : 32768);
+            sub_num = vm->stack[--vm->sp] + bias;
+            if (sub_num < 0 ||
+                !sol__cff_index_get(cs, sub_idx, (size_t)sub_num, &sub_off, &sub_len)) {
+                return false;
+            }
+            if (!sol__cff_exec(vm, sub_off, sub_len, depth + 1)) {
+                return false;
+            }
+            break;
+        }
+        case 11u: /* return */
+            return true;
+        case 14u: /* endchar */
+            if (!vm->has_width && vm->sp >= 1) {
+                vm->adv_units = vm->st->cff_nominal_w + vm->stack[0];
+                vm->has_width = true;
+            }
+            sol__cff_close_contour(vm);
+            return true;
+        case 12u: /* Escape 2-byte op */ {
+            uint8_t esc;
+            if (pos >= end) {
+                return false;
+            }
+            esc = cs[pos++];
+            if (esc == 35u && vm->sp >= 12) { /* flex */
+                sol__cff_curve(vm, vm->stack[0], vm->stack[1], vm->stack[2], vm->stack[3],
+                               vm->stack[4], vm->stack[5]);
+                sol__cff_curve(vm, vm->stack[6], vm->stack[7], vm->stack[8], vm->stack[9],
+                               vm->stack[10], vm->stack[11]);
+            } else if (esc == 34u && vm->sp >= 7) { /* hflex */
+                sol__cff_curve(vm, vm->stack[0], 0, vm->stack[1], vm->stack[2], vm->stack[3], 0);
+                sol__cff_curve(vm, vm->stack[4], 0, vm->stack[5], -vm->stack[2], vm->stack[6], 0);
+            }
+            vm->sp = 0;
+            break;
+        }
+        default:
+            vm->sp = 0;
+            break;
+        }
+    }
+    sol__cff_close_contour(vm);
+    return true;
+}
+
+/* ============================================================================
+ * Pure-Integer Analytical Scanline Rasterizer (256-Level Grayscale AA)
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__ttf_rasterize(sol__ttf_state_t *st, uint8_t *dst, int32_t bmp_x,
+                                    int32_t bmp_y, int32_t bmp_w, int32_t bmp_h) {
+    int32_t y;
+
+    SOL_MEMSET(dst, 0, (size_t)bmp_w * (size_t)bmp_h);
+
+    for (y = 0; y < bmp_h; ++y) {
+        int32_t y_top = (bmp_y + y) * 256;
+        int32_t y_bot = y_top + 256;
+        size_t e;
+        int32_t cur_cover = 0;
+        int32_t px;
+
+        SOL_MEMSET(st->area_row, 0, (size_t)(bmp_w + 1) * sizeof(int32_t));
+        SOL_MEMSET(st->cover_row, 0, (size_t)(bmp_w + 1) * sizeof(int32_t));
+
+        for (e = 0u; e < st->edge_count; ++e) {
+            int64_t x0 = st->edges[e].x0_fp8;
+            int64_t y0 = st->edges[e].y0_fp8;
+            int64_t x1 = st->edges[e].x1_fp8;
+            int64_t y1 = st->edges[e].y1_fp8;
+            int32_t dir = 1;
+            int64_t sy0;
+            int64_t sy1;
+            int64_t sx0;
+            int64_t sx1;
+
+            if (y0 == y1) {
+                continue;
+            }
+            if (y0 > y1) {
+                int64_t tx = x0;
+                int64_t ty = y0;
+                x0 = x1;
+                y0 = y1;
+                x1 = tx;
+                y1 = ty;
+                dir = -1;
+            }
+            if (y1 <= y_top || y0 >= y_bot) {
+                continue;
+            }
+
+            /* Clip edge vertically to [y_top, y_bot] */
+            sy0 = y0;
+            sy1 = y1;
+            sx0 = x0;
+            sx1 = x1;
+            if (sy0 < y_top) {
+                sx0 = x0 + ((x1 - x0) * (y_top - y0)) / (y1 - y0);
+                sy0 = y_top;
+            }
+            if (sy1 > y_bot) {
+                sx1 = x0 + ((x1 - x0) * (y_bot - y0)) / (y1 - y0);
+                sy1 = y_bot;
+            }
+            if (sy0 == sy1) {
+                continue;
+            }
+
+            /* Convert X relative to bitmap left edge */
+            sx0 -= (int64_t)bmp_x * 256;
+            sx1 -= (int64_t)bmp_x * 256;
+
+            {
+                int32_t col0 = (sx0 >= 0) ? (int32_t)(sx0 >> 8) : -1;
+                int32_t col1 = (sx1 >= 0) ? (int32_t)(sx1 >> 8) : -1;
+                int64_t total_dy = (sy1 - sy0) * dir;
+
+                if (col0 == col1) {
+                    int32_t col = (col0 < 0) ? 0 : ((col0 >= bmp_w) ? (bmp_w - 1) : col0);
+                    int64_t xl0 = sx0 - (int64_t)col * 256;
+                    int64_t xl1 = sx1 - (int64_t)col * 256;
+                    if (col0 < 0) {
+                        xl0 = 0;
+                        xl1 = 0;
+                    } else if (col0 >= bmp_w) {
+                        xl0 = 256;
+                        xl1 = 256;
+                    }
+                    st->cover_row[col] += (int32_t)total_dy;
+                    st->area_row[col] += (int32_t)(total_dy * (xl0 + xl1));
+                } else {
+                    int64_t dx_total = sx1 - sx0;
+                    int64_t dy_total = sy1 - sy0;
+                    int32_t step = (sx1 > sx0) ? 1 : -1;
+                    int64_t cur_x = sx0;
+                    int64_t cur_y = sy0;
+                    int32_t col = col0;
+
+                    for (;;) {
+                        int32_t next_col = col;
+                        int64_t next_x;
+                        int64_t next_y;
+                        bool done = (col == col1);
+
+                        if (done) {
+                            next_x = sx1;
+                            next_y = sy1;
+                        } else {
+                            next_col = col + step;
+                            next_x = (step > 0) ? ((int64_t)(col + 1) * 256) : ((int64_t)col * 256);
+                            next_y = (dx_total != 0)
+                                         ? (sy0 + (dy_total * (next_x - sx0)) / dx_total)
+                                         : sy1;
+                        }
+
+                        {
+                            int32_t cc = (col < 0) ? 0 : ((col >= bmp_w) ? (bmp_w - 1) : col);
+                            int64_t dy_seg = (next_y - cur_y) * dir;
+                            int64_t xl0 = cur_x - (int64_t)cc * 256;
+                            int64_t xl1 = next_x - (int64_t)cc * 256;
+                            if (col < 0) {
+                                xl0 = 0;
+                                xl1 = 0;
+                            } else if (col >= bmp_w) {
+                                xl0 = 256;
+                                xl1 = 256;
+                            }
+                            st->cover_row[cc] += (int32_t)dy_seg;
+                            st->area_row[cc] += (int32_t)(dy_seg * (xl0 + xl1));
+                        }
+
+                        if (done) {
+                            break;
+                        }
+                        cur_x = next_x;
+                        cur_y = next_y;
+                        col = next_col;
+                    }
+                }
+            }
+        }
+
+        for (px = 0; px < bmp_w; ++px) {
+            int32_t val;
+            int32_t aval;
+            uint32_t cov;
+
+            cur_cover += st->cover_row[px];
+            val = cur_cover * 512 - st->area_row[px];
+            aval = (val < 0) ? -val : val;
+            cov = (uint32_t)(((int64_t)aval * 255 + 65536) >> 17);
+            dst[(size_t)y * (size_t)bmp_w + (size_t)px] = (cov > 255u) ? 255u : (uint8_t)cov;
+        }
+    }
+}
+
+/* ============================================================================
+ * Public / Internal TTF API & Atlas Cache
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__ttf_free_state(sol__ttf_state_t *st) {
+    if (st == NULL) {
+        return;
+    }
+    if (st->owns_memory) {
+        SOL_FREE(st->owned_data);
+        SOL_FREE(st->atlas);
+        SOL_FREE(st->fallback_bmp);
+        SOL_FREE(st->edges);
+        SOL_FREE(st->area_row);
+        SOL_FREE(st->cover_row);
+        SOL_FREE(st);
+    }
+}
+
+void sol__ttf_destroy(sol_font_t *font) {
+    if (font == NULL || font->ttf_state == NULL) {
+        return;
+    }
+    sol__ttf_free_state((sol__ttf_state_t *)font->ttf_state);
+    font->ttf_state = NULL;
+}
+
+sol_status_t sol__ttf_set_size(sol_font_t *font, int32_t px_height) {
+    const sol__ttf_state_t *st;
+    if (font == NULL || font->ttf_state == NULL || px_height <= 0 ||
+        px_height > SOL__TTF_MAX_GLYPH_DIM) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    st = (const sol__ttf_state_t *)font->ttf_state;
+    font->pixel_height = px_height;
+    font->ascent = (int32_t)(((int64_t)st->ascent * (int64_t)px_height + st->units_per_em / 2) /
+                             (int64_t)st->units_per_em);
+    font->descent =
+        (int32_t)(((int64_t)(-st->descent) * (int64_t)px_height + st->units_per_em / 2) /
+                  (int64_t)st->units_per_em);
+    font->line_gap =
+        (int32_t)(((int64_t)st->line_gap * (int64_t)px_height) / (int64_t)st->units_per_em);
+    font->cell_h = px_height;
+    return SOL_OK;
+}
+
+sol_status_t sol_font_set_size(sol_font_t *font, int32_t px_height) {
+    if (font == NULL || px_height <= 0) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (font->kind == SOL_FONT_TTF) {
+        return sol__ttf_set_size(font, px_height);
+    }
+    font->pixel_height = px_height;
+    return SOL_OK;
+}
+
+int32_t sol_font_get_kerning(const sol_font_t *font, uint32_t cp_left, uint32_t cp_right,
+                             int32_t px_height) {
+    if (font == NULL || font->kind != SOL_FONT_TTF) {
+        return 0;
+    }
+    return sol__ttf_get_kerning(font, cp_left, cp_right,
+                                (px_height > 0) ? px_height : font->pixel_height);
+}
+
+SOL_PRIVATE bool sol__ttf_alloc_in_atlas(sol__ttf_state_t *st, int32_t w, int32_t h, int32_t *ax,
+                                         int32_t *ay) {
+    int32_t pw = w + 1;
+    int32_t ph = h + 1;
+
+    if (pw > SOL__TTF_ATLAS_W || ph > SOL__TTF_ATLAS_H) {
+        return false;
+    }
+
+    if (st->shelf_x + pw > SOL__TTF_ATLAS_W) {
+        st->shelf_x = 0;
+        st->shelf_y += st->shelf_h;
+        st->shelf_h = 0;
+    }
+    if (st->shelf_y + ph > SOL__TTF_ATLAS_H) {
+        /* Evict atlas cleanly (generational reset) */
+        size_t i;
+        st->shelf_x = 0;
+        st->shelf_y = 0;
+        st->shelf_h = 0;
+        for (i = 0u; i < SOL__TTF_CACHE_SLOTS; ++i) {
+            if (!st->slots[i].standalone) {
+                st->slots[i].valid = false;
+            }
+        }
+    }
+
+    *ax = st->shelf_x;
+    *ay = st->shelf_y;
+    st->shelf_x += pw;
+    if (ph > st->shelf_h) {
+        st->shelf_h = ph;
+    }
+    return true;
+}
+
+bool sol__ttf_lookup_glyph(void *ttf_state, uint32_t codepoint, int32_t px_height,
+                           sol_glyph_bitmap_t *out_glyph) {
+    sol__ttf_state_t *st = (sol__ttf_state_t *)ttf_state;
+    uint16_t gid;
+    size_t i;
+    size_t lru_idx = 0u;
+    uint32_t oldest_clk = UINT32_MAX;
+
+    if (st == NULL || out_glyph == NULL || px_height <= 0 || px_height > SOL__TTF_MAX_GLYPH_DIM) {
+        return false;
+    }
+
+    st->use_clock++;
+
+    /* 1. Check LRU atlas cache */
+    for (i = 0u; i < SOL__TTF_CACHE_SLOTS; ++i) {
+        sol__ttf_cache_slot_t *s = &st->slots[i];
+        if (s->valid && s->codepoint == codepoint && s->px_height == px_height) {
+            s->last_used = st->use_clock;
+            out_glyph->width = s->width;
+            out_glyph->height = s->height;
+            out_glyph->bearing_x = s->bearing_x;
+            out_glyph->bearing_y = s->bearing_y;
+            out_glyph->advance = s->advance;
+            out_glyph->is_1bpp = false;
+            out_glyph->lsb_first = false;
+            if (s->width == 0 || s->height == 0) {
+                out_glyph->pitch = 0;
+                out_glyph->pixels = NULL;
+            } else if (s->standalone) {
+                out_glyph->pitch = s->width;
+                out_glyph->pixels = st->fallback_bmp;
+            } else {
+                out_glyph->pitch = SOL__TTF_ATLAS_W;
+                out_glyph->pixels =
+                    st->atlas + (size_t)s->atlas_y * (size_t)SOL__TTF_ATLAS_W + (size_t)s->atlas_x;
+            }
+            return true;
+        }
+        if (!s->valid) {
+            lru_idx = i;
+            oldest_clk = 0u;
+        } else if (s->last_used < oldest_clk) {
+            oldest_clk = s->last_used;
+            lru_idx = i;
+        }
+    }
+
+    /* 2. Lookup glyph ID in cmap */
+    gid = sol__ttf_cmap_lookup(st, codepoint);
+    if (gid == 0u && codepoint != 0u) {
+        return false; /* Let fallback chain handle missing codepoints! */
+    }
+    if (gid >= st->num_glyphs) {
+        return false;
+    }
+
+    /* 3. Flatten vector outline into edge list */
+    st->edge_count = 0u;
+    {
+        uint16_t raw_adv = 0u;
+        int16_t raw_lsb = 0;
+        int32_t adv_px;
+
+        sol__ttf_get_hmetrics(st, gid, &raw_adv, &raw_lsb);
+        adv_px = (int32_t)(((int64_t)raw_adv * (int64_t)px_height + st->units_per_em / 2) /
+                           (int64_t)st->units_per_em);
+
+        if (st->is_cff) {
+            size_t cs_off = 0u;
+            size_t cs_len = 0u;
+            sol__cff_vm_t vm;
+
+            if (!sol__cff_index_get(st->data, &st->cff_charstrings, (size_t)gid, &cs_off,
+                                    &cs_len)) {
+                return false;
+            }
+            SOL_MEMSET(&vm, 0, sizeof(vm));
+            vm.st = st;
+            vm.px_height = px_height;
+            vm.adv_units = st->cff_default_w;
+            if (!sol__cff_exec(&vm, cs_off, cs_len, 0)) {
+                return false;
+            }
+            if (st->hmtx_off == 0u && vm.adv_units > 0) {
+                adv_px =
+                    (int32_t)(((int64_t)vm.adv_units * (int64_t)px_height + st->units_per_em / 2) /
+                              (int64_t)st->units_per_em);
+            }
+        } else {
+            static const int32_t k_ident[6] = {SOL_FX16_ONE, 0, 0, 0, SOL_FX16_ONE, 0};
+            if (!sol__ttf_load_glyf(st, gid, px_height, k_ident, 0)) {
+                return false;
+            }
+        }
+
+        /* Empty glyph (whitespace) */
+        if (st->edge_count == 0u) {
+            sol__ttf_cache_slot_t *s = &st->slots[lru_idx];
+            s->valid = true;
+            s->codepoint = codepoint;
+            s->px_height = px_height;
+            s->width = 0;
+            s->height = 0;
+            s->bearing_x = 0;
+            s->bearing_y = 0;
+            s->advance = adv_px;
+            s->standalone = false;
+            s->last_used = st->use_clock;
+
+            out_glyph->width = 0;
+            out_glyph->height = 0;
+            out_glyph->bearing_x = 0;
+            out_glyph->bearing_y = 0;
+            out_glyph->advance = adv_px;
+            out_glyph->pitch = 0;
+            out_glyph->pixels = NULL;
+            out_glyph->is_1bpp = false;
+            out_glyph->lsb_first = false;
+            return true;
+        }
+
+        /* 4. Compute exact pixel bounding box */
+        {
+            int64_t min_x = st->edges[0].x0_fp8;
+            int64_t min_y = st->edges[0].y0_fp8;
+            int64_t max_x = min_x;
+            int64_t max_y = min_y;
+            size_t e;
+            int32_t bx;
+            int32_t by;
+            int32_t bw;
+            int32_t bh;
+
+            for (e = 0u; e < st->edge_count; ++e) {
+                int64_t x0 = st->edges[e].x0_fp8;
+                int64_t y0 = st->edges[e].y0_fp8;
+                int64_t x1 = st->edges[e].x1_fp8;
+                int64_t y1 = st->edges[e].y1_fp8;
+                min_x = SOL_MIN(min_x, SOL_MIN(x0, x1));
+                min_y = SOL_MIN(min_y, SOL_MIN(y0, y1));
+                max_x = SOL_MAX(max_x, SOL_MAX(x0, x1));
+                max_y = SOL_MAX(max_y, SOL_MAX(y0, y1));
+            }
+
+            bx = (int32_t)(((min_x >= 0) ? (min_x >> 8) : -(((-min_x) + 255) >> 8)) - 1);
+            by = (int32_t)(((min_y >= 0) ? (min_y >> 8) : -(((-min_y) + 255) >> 8)) - 1);
+            bw =
+                (int32_t)((((max_x + 255) >= 0) ? ((max_x + 255) >> 8) : -(((-max_x) + 255) >> 8)) -
+                          bx + 1);
+            bh =
+                (int32_t)((((max_y + 255) >= 0) ? ((max_y + 255) >> 8) : -(((-max_y) + 255) >> 8)) -
+                          by + 1);
+
+            if (bw <= 0 || bh <= 0 || bw > SOL__TTF_MAX_GLYPH_DIM || bh > SOL__TTF_MAX_GLYPH_DIM) {
+                return false;
+            }
+            if ((size_t)(bw + 1) > st->row_cap) {
+                return false;
+            }
+
+            {
+                int32_t ax = 0;
+                int32_t ay = 0;
+                bool in_atlas = sol__ttf_alloc_in_atlas(st, bw, bh, &ax, &ay);
+                sol__ttf_cache_slot_t *s = &st->slots[lru_idx];
+
+                /* Rasterize into scratch fallback_bmp first, then copy to atlas if fits */
+                if ((size_t)bw * (size_t)bh > st->fallback_cap) {
+                    return false;
+                }
+                sol__ttf_rasterize(st, st->fallback_bmp, bx, by, bw, bh);
+
+                s->valid = true;
+                s->codepoint = codepoint;
+                s->px_height = px_height;
+                s->width = bw;
+                s->height = bh;
+                s->bearing_x = bx;
+                s->bearing_y = -by;
+                s->advance = adv_px;
+                s->last_used = st->use_clock;
+
+                if (in_atlas) {
+                    int32_t row;
+                    for (row = 0; row < bh; ++row) {
+                        SOL_MEMCPY(st->atlas + (size_t)(ay + row) * (size_t)SOL__TTF_ATLAS_W +
+                                       (size_t)ax,
+                                   st->fallback_bmp + (size_t)row * (size_t)bw, (size_t)bw);
+                    }
+                    s->atlas_x = ax;
+                    s->atlas_y = ay;
+                    s->standalone = false;
+                    out_glyph->pitch = SOL__TTF_ATLAS_W;
+                    out_glyph->pixels =
+                        st->atlas + (size_t)ay * (size_t)SOL__TTF_ATLAS_W + (size_t)ax;
+                } else {
+                    /* Huge glyph (> atlas): invalidate other standalone slots and serve directly */
+                    for (i = 0u; i < SOL__TTF_CACHE_SLOTS; ++i) {
+                        if (st->slots[i].standalone && i != lru_idx) {
+                            st->slots[i].valid = false;
+                        }
+                    }
+                    s->standalone = true;
+                    out_glyph->pitch = bw;
+                    out_glyph->pixels = st->fallback_bmp;
+                }
+
+                out_glyph->width = bw;
+                out_glyph->height = bh;
+                out_glyph->bearing_x = bx;
+                out_glyph->bearing_y = -by;
+                out_glyph->advance = adv_px;
+                out_glyph->is_1bpp = false;
+                out_glyph->lsb_first = false;
+                return true;
+            }
+        }
+    }
+}
+
+sol_status_t sol_font_load_ttf_mem(sol_font_t *font, const uint8_t *data, size_t size,
+                                   int32_t default_px_height, sol_arena_t *arena) {
+    size_t entry_mark;
+    size_t sfnt_off = 0u;
+    uint32_t ver;
+    uint16_t n_tables;
+    uint16_t t;
+    size_t head_off = 0u;
+    size_t head_len = 0u;
+    size_t hhea_off = 0u;
+    size_t hhea_len = 0u;
+    size_t maxp_off = 0u;
+    size_t maxp_len = 0u;
+    size_t cmap_off = 0u;
+    size_t cmap_len = 0u;
+    size_t cff_off = 0u;
+    size_t cff_len = 0u;
+    sol__ttf_state_t *st;
+
+    if (font == NULL || data == NULL || size < 12u || default_px_height <= 0 ||
+        default_px_height > SOL__TTF_MAX_GLYPH_DIM) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(font, 0, sizeof(*font));
+    entry_mark = (arena != NULL) ? sol_arena_mark(arena) : 0u;
+
+    /* Support TrueType Collection (.ttc) index 0 cleanly */
+    ver = sol__ttf_u32(data);
+    if (ver == 0x74746366u) { /* 'ttcf' */
+        if (size < 16u || sol__ttf_u32(data + 8u) == 0u) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        sfnt_off = (size_t)sol__ttf_u32(data + 12u);
+        if (sfnt_off + 12u > size) {
+            return SOL_ERR_INVALID_ARG;
+        }
+        ver = sol__ttf_u32(data + sfnt_off);
+    }
+
+    if (ver != 0x00010000u && ver != 0x74727565u && ver != 0x4F54544Fu) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    n_tables = sol__ttf_u16(data + sfnt_off + 4u);
+    if (n_tables == 0u || (size_t)n_tables * 16u > size - sfnt_off - 12u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+
+    st = (sol__ttf_state_t *)sol__tmp_alloc(sizeof(sol__ttf_state_t), arena);
+    if (st == NULL) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    SOL_MEMSET(st, 0, sizeof(*st));
+    st->arena = arena;
+    st->owns_memory = (arena == NULL);
+    st->size = size;
+
+    st->owned_data = (uint8_t *)sol__tmp_alloc(size, arena);
+    st->atlas =
+        (uint8_t *)sol__tmp_alloc((size_t)SOL__TTF_ATLAS_W * (size_t)SOL__TTF_ATLAS_H, arena);
+    st->fallback_cap = (size_t)SOL__TTF_MAX_GLYPH_DIM * (size_t)SOL__TTF_MAX_GLYPH_DIM;
+    st->fallback_bmp = (uint8_t *)sol__tmp_alloc(st->fallback_cap, arena);
+    st->edges =
+        (sol__ttf_edge_t *)sol__tmp_alloc(SOL__TTF_MAX_EDGES * sizeof(sol__ttf_edge_t), arena);
+    st->row_cap = (size_t)SOL__TTF_MAX_GLYPH_DIM + 2u;
+    st->area_row = (int32_t *)sol__tmp_alloc(st->row_cap * sizeof(int32_t), arena);
+    st->cover_row = (int32_t *)sol__tmp_alloc(st->row_cap * sizeof(int32_t), arena);
+
+    if (st->owned_data == NULL || st->atlas == NULL || st->fallback_bmp == NULL ||
+        st->edges == NULL || st->area_row == NULL || st->cover_row == NULL) {
+        goto fail;
+    }
+    SOL_MEMCPY(st->owned_data, data, size);
+    st->data = st->owned_data;
+    SOL_MEMSET(st->atlas, 0, (size_t)SOL__TTF_ATLAS_W * (size_t)SOL__TTF_ATLAS_H);
+
+    for (t = 0u; t < n_tables; ++t) {
+        const uint8_t *rec = st->data + sfnt_off + 12u + (size_t)t * 16u;
+        uint32_t off = sol__ttf_u32(rec + 8u);
+        uint32_t len = sol__ttf_u32(rec + 12u);
+
+        if ((size_t)off > size || (size_t)len > size - (size_t)off) {
+            goto fail;
+        }
+        if (SOL_MEMCMP(rec, "head", 4u) == 0) {
+            head_off = off;
+            head_len = len;
+        } else if (SOL_MEMCMP(rec, "hhea", 4u) == 0) {
+            hhea_off = off;
+            hhea_len = len;
+        } else if (SOL_MEMCMP(rec, "maxp", 4u) == 0) {
+            maxp_off = off;
+            maxp_len = len;
+        } else if (SOL_MEMCMP(rec, "hmtx", 4u) == 0) {
+            st->hmtx_off = off;
+            st->hmtx_len = len;
+        } else if (SOL_MEMCMP(rec, "loca", 4u) == 0) {
+            st->loca_off = off;
+            st->loca_len = len;
+        } else if (SOL_MEMCMP(rec, "glyf", 4u) == 0) {
+            st->glyf_off = off;
+            st->glyf_len = len;
+        } else if (SOL_MEMCMP(rec, "cmap", 4u) == 0) {
+            cmap_off = off;
+            cmap_len = len;
+        } else if (SOL_MEMCMP(rec, "kern", 4u) == 0) {
+            st->kern_off = off;
+            st->kern_len = len;
+        } else if (SOL_MEMCMP(rec, "CFF ", 4u) == 0) {
+            cff_off = off;
+            cff_len = len;
+        }
+    }
+
+    if (head_len < 54u || hhea_len < 36u || maxp_len < 6u || cmap_len < 4u) {
+        goto fail;
+    }
+
+    st->units_per_em = sol__ttf_u16(st->data + head_off + 18u);
+    st->loca_fmt = sol__ttf_i16(st->data + head_off + 50u);
+    st->ascent = sol__ttf_i16(st->data + hhea_off + 4u);
+    st->descent = sol__ttf_i16(st->data + hhea_off + 6u);
+    st->line_gap = sol__ttf_i16(st->data + hhea_off + 8u);
+    st->num_hmetrics = sol__ttf_u16(st->data + hhea_off + 34u);
+    st->num_glyphs = sol__ttf_u16(st->data + maxp_off + 4u);
+
+    if (st->units_per_em < 16u || st->units_per_em > 16384u || st->num_glyphs == 0u) {
+        goto fail;
+    }
+
+    /* Pick best cmap subtable (priority: Format 12 > Format 4 > Format 6 > Format 0) */
+    {
+        uint16_t n_sub = sol__ttf_u16(st->data + cmap_off + 2u);
+        int best_score = -1;
+        uint16_t i;
+
+        if ((size_t)n_sub * 8u > cmap_len - 4u) {
+            goto fail;
+        }
+        for (i = 0u; i < n_sub; ++i) {
+            const uint8_t *enc = st->data + cmap_off + 4u + (size_t)i * 8u;
+            uint16_t pid = sol__ttf_u16(enc);
+            uint16_t eid = sol__ttf_u16(enc + 2u);
+            uint32_t sub_rel = sol__ttf_u32(enc + 4u);
+            size_t sub_abs = cmap_off + (size_t)sub_rel;
+            uint16_t fmt;
+            int score = -1;
+
+            if ((size_t)sub_rel + 4u > cmap_len || sub_abs + 4u > size) {
+                continue;
+            }
+            fmt = sol__ttf_u16(st->data + sub_abs);
+            if (fmt == 12u && (pid == 3u || pid == 0u)) {
+                score = 100;
+            } else if (fmt == 4u && (pid == 3u || pid == 0u)) {
+                score = (eid == 1u || eid == 3u || eid == 4u) ? 80 : 60;
+            } else if (fmt == 6u) {
+                score = 40;
+            } else if (fmt == 0u) {
+                score = 20;
+            }
+
+            if (score > best_score) {
+                best_score = score;
+                st->cmap_sub_off = sub_abs;
+                st->cmap_fmt = fmt;
+            }
+        }
+        if (best_score < 0) {
+            goto fail;
+        }
+    }
+
+    if (cff_len > 0u) {
+        if (!sol__ttf_init_cff(st, cff_off, cff_len)) {
+            goto fail;
+        }
+    } else if (st->loca_len == 0u || st->glyf_len == 0u ||
+               (st->loca_fmt != 0 && st->loca_fmt != 1)) {
+        goto fail;
+    }
+
+    font->kind = SOL_FONT_TTF;
+    font->ttf_state = st;
+    font->glyph_count = st->num_glyphs;
+    font->owns_memory = st->owns_memory;
+    sol__ttf_set_size(font, default_px_height);
+    return SOL_OK;
+
+fail:
+    if (arena != NULL) {
+        sol_arena_rewind(arena, entry_mark);
+        SOL_MEMSET(font, 0, sizeof(*font));
+    } else {
+        sol__ttf_free_state(st);
+        SOL_MEMSET(font, 0, sizeof(*font));
+    }
+    return SOL_ERR_INVALID_ARG;
+}
+/* === END sol_ttf.c === */
+
+/* === BEGIN sol_text.c === */
+
+sol_text_style_t sol_text_style_default(sol_color_t color) {
+    sol_text_style_t st;
+    SOL_MEMSET(&st, 0, sizeof(st));
+    st.color = color;
+    return st;
+}
+
+SOL_PRIVATE void sol__text_font_metrics(sol_font_t *font, int32_t target_px, int32_t *out_asc,
+                                        int32_t *out_desc, int32_t *out_line_h,
+                                        int32_t *out_space_adv) {
+    int32_t px = (target_px > 0) ? target_px : ((font->pixel_height > 0) ? font->pixel_height : 16);
+
+    if (font->kind == SOL_FONT_TTF) {
+        sol_font_set_size(font, px);
+        *out_asc = (font->ascent > 0) ? font->ascent : ((px * 4) / 5);
+        *out_desc = (font->descent >= 0) ? font->descent : (px / 5);
+        *out_line_h = *out_asc + *out_desc + ((font->line_gap > 0) ? font->line_gap : 0);
+        if (*out_line_h < px) {
+            *out_line_h = px;
+        }
+        *out_space_adv = SOL_MAX(2, px / 3);
+    } else {
+        int32_t base_h = (font->cell_h > 0) ? font->cell_h : 8;
+        int32_t scale = (px > base_h) ? (px / base_h) : 1;
+        *out_asc = ((font->ascent > 0) ? font->ascent : base_h) * scale;
+        *out_desc = ((font->descent > 0) ? font->descent : 0) * scale;
+        *out_line_h = base_h * scale + ((font->line_gap > 0) ? font->line_gap * scale : 2 * scale);
+        *out_space_adv = ((font->cell_w > 0) ? font->cell_w : (base_h / 2)) * scale;
+    }
+}
+
+SOL_PRIVATE bool sol__text_lookup_cp(sol_font_t *font, uint32_t cp, uint32_t prev_cp,
+                                     int32_t target_px, int32_t space_adv,
+                                     sol_glyph_bitmap_t *out_g, int32_t *out_scale,
+                                     int32_t *out_kern, int32_t *out_adv, bool *out_draw) {
+    const sol_font_t *owner = NULL;
+    int32_t px = (target_px > 0) ? target_px : ((font->pixel_height > 0) ? font->pixel_height : 16);
+
+    *out_scale = 1;
+    *out_kern = 0;
+    *out_draw = false;
+
+    if (cp == '\t') {
+        *out_adv = space_adv * 4;
+        return true;
+    }
+    if (sol_cp_is_zero_width(cp)) {
+        *out_adv = 0;
+        return true;
+    }
+
+    if (!sol_font_lookup_glyph_sized(font, cp, px, out_g, &owner)) {
+        if (!sol_font_lookup_glyph_sized(font, SOL_UNICODE_REPLACEMENT, px, out_g, &owner) &&
+            !sol_font_lookup_glyph_sized(font, '?', px, out_g, &owner)) {
+            *out_adv = (cp == ' ') ? space_adv : SOL_MAX(2, px / 2);
+            return false;
+        }
+    }
+
+    if (owner != NULL && owner->kind == SOL_FONT_TTF) {
+        *out_scale = 1;
+        if (prev_cp != 0u) {
+            *out_kern = sol_font_get_kerning(owner, prev_cp, cp, px);
+        }
+        *out_adv = out_g->advance;
+    } else {
+        int32_t base_h = (owner != NULL && owner->cell_h > 0) ? owner->cell_h : 8;
+        int32_t sc = (px > base_h) ? (px / base_h) : 1;
+        *out_scale = sc;
+        *out_adv = out_g->advance * sc;
+    }
+
+    *out_draw = (out_g->pixels != NULL && out_g->width > 0 && out_g->height > 0);
+    return true;
+}
+
+typedef struct sol__text_line {
+    const char *start;
+    const char *end;
+    const char *next;
+    int32_t width;
+    bool ended_by_newline;
+} sol__text_line_t;
+
+SOL_PRIVATE void sol__text_next_line(sol_font_t *font, const char *start, const char *str_end,
+                                     const sol_text_style_t *style, int32_t max_width,
+                                     sol_text_wrap_t wrap, int32_t target_px, int32_t space_adv,
+                                     sol__text_line_t *out_line) {
+    const char *cur = start;
+    const char *break_end = start;
+    const char *break_next = start;
+    int32_t break_w = 0;
+    bool has_break = false;
+    int32_t cur_w = 0;
+    uint32_t prev_cp = 0u;
+    size_t glyphs = 0u;
+
+    out_line->start = start;
+    out_line->ended_by_newline = false;
+
+    while (1) {
+        const char *prev_p = cur;
+        uint32_t cp = 0u;
+        sol_glyph_bitmap_t g;
+        int32_t sc = 1;
+        int32_t kern = 0;
+        int32_t adv = 0;
+        bool has_px = false;
+        int32_t step_w;
+
+        if (!sol_utf8_next(&cur, str_end, &cp)) {
+            out_line->end = prev_p;
+            out_line->next = prev_p;
+            out_line->width = cur_w;
+            return;
+        }
+
+        if (cp == '\r') {
+            if ((str_end == NULL ? (*cur == '\n') : (cur < str_end && *cur == '\n'))) {
+                cur++;
+            }
+            out_line->end = prev_p;
+            out_line->next = cur;
+            out_line->width = cur_w;
+            out_line->ended_by_newline = true;
+            return;
+        }
+        if (cp == '\n') {
+            out_line->end = prev_p;
+            out_line->next = cur;
+            out_line->width = cur_w;
+            out_line->ended_by_newline = true;
+            return;
+        }
+
+        sol__text_lookup_cp(font, cp, prev_cp, target_px, space_adv, &g, &sc, &kern, &adv, &has_px);
+        step_w = kern + adv + ((glyphs > 0u) ? style->letter_spacing : 0);
+
+        if (wrap != SOL_WRAP_NONE && max_width > 0 && glyphs > 0u && cur_w + step_w > max_width) {
+            if (wrap == SOL_WRAP_WORD && has_break && break_end > start) {
+                out_line->end = break_end;
+                out_line->next = break_next;
+                out_line->width = break_w;
+            } else {
+                out_line->end = prev_p;
+                out_line->next = prev_p;
+                out_line->width = cur_w;
+            }
+            return;
+        }
+
+        if (sol_cp_is_breakable(cp)) {
+            if (sol_cp_is_space(cp)) {
+                break_end = prev_p;
+                break_next = cur;
+                break_w = cur_w;
+                has_break = true;
+            } else {
+                break_end = cur;
+                break_next = cur;
+                break_w = cur_w + step_w;
+                has_break = true;
+            }
+        }
+
+        cur_w += step_w;
+        prev_cp = cp;
+        glyphs++;
+    }
+}
+
+SOL_PRIVATE int32_t sol__text_measure_span(sol_font_t *font, const char *start, const char *end,
+                                           const sol_text_style_t *style, int32_t target_px,
+                                           int32_t space_adv) {
+    const char *cur = start;
+    uint32_t cp = 0u;
+    uint32_t prev_cp = 0u;
+    int32_t w = 0;
+    size_t glyphs = 0u;
+
+    while (sol_utf8_next(&cur, end, &cp)) {
+        sol_glyph_bitmap_t g;
+        int32_t sc = 1;
+        int32_t kern = 0;
+        int32_t adv = 0;
+        bool has_px = false;
+
+        sol__text_lookup_cp(font, cp, prev_cp, target_px, space_adv, &g, &sc, &kern, &adv, &has_px);
+        w += kern + adv + ((glyphs > 0u) ? style->letter_spacing : 0);
+        prev_cp = cp;
+        glyphs++;
+    }
+    return w;
+}
+
+SOL_PRIVATE uint8_t sol__sample_glyph_cov(const sol_glyph_bitmap_t *g, int32_t col, int32_t row,
+                                          int32_t scale) {
+    int32_t sx;
+    int32_t sy;
+    if (col < 0 || row < 0) {
+        return 0u;
+    }
+    sx = col / scale;
+    sy = row / scale;
+    if (sx >= g->width || sy >= g->height) {
+        return 0u;
+    }
+    if (g->is_1bpp) {
+        const uint8_t *src_row = g->pixels + (size_t)sy * (size_t)g->pitch;
+        uint8_t byte_val = src_row[sx >> 3];
+        uint8_t bit =
+            g->lsb_first ? ((byte_val >> (sx & 7)) & 1u) : ((byte_val >> (7 - (sx & 7))) & 1u);
+        return bit ? 255u : 0u;
+    }
+    return g->pixels[(size_t)sy * (size_t)g->pitch + (size_t)sx];
+}
+
+SOL_PRIVATE sol_color_t sol__eval_text_color(const sol_text_style_t *style, int32_t px, int32_t py,
+                                             int32_t grad_x0, int32_t grad_w, int32_t grad_y0,
+                                             int32_t grad_h, sol_color_t override_color) {
+    if (override_color != 0u) {
+        return override_color;
+    }
+    if (style->gradient_stops == NULL || style->gradient_stop_count == 0u) {
+        return style->color;
+    }
+
+    {
+        int32_t t_raw;
+        uint8_t t;
+        if (!style->gradient_vertical) {
+            int32_t span = (grad_w > 1) ? (grad_w - 1) : 1;
+            t_raw = (int32_t)(((int64_t)(px - grad_x0) * 255) / span);
+        } else {
+            int32_t span = (grad_h > 1) ? (grad_h - 1) : 1;
+            t_raw = (int32_t)(((int64_t)(py - grad_y0) * 255) / span);
+        }
+
+        if (t_raw < 0) {
+            t_raw = 0;
+        } else if (t_raw > 255) {
+            t_raw = 255;
+        }
+
+        if (style->gradient_offset == 0u) {
+            t = (uint8_t)t_raw;
+        } else {
+            t = (uint8_t)(((uint32_t)t_raw + (uint32_t)style->gradient_offset) & 255u);
+        }
+
+        return sol_gradient_eval(style->gradient_stops, style->gradient_stop_count, t,
+                                 style->gradient_linear_gamma);
+    }
+}
+
+SOL_PRIVATE void sol__draw_glyph_styled(sol_surface_t *surf, int32_t gx, int32_t gy,
+                                        const sol_glyph_bitmap_t *g, int32_t scale,
+                                        const sol_text_style_t *style, int32_t grad_x0,
+                                        int32_t grad_w, int32_t grad_y0, int32_t grad_h,
+                                        sol_color_t override_color) {
+    int32_t w_sc = g->width * scale;
+    int32_t h_sc = g->height * scale;
+    bool is_bold = (style->flags & SOL_TEXT_BOLD) != 0u;
+    bool is_italic = (style->flags & SOL_TEXT_ITALIC) != 0u;
+    int32_t w_draw = w_sc + (is_bold ? 1 : 0);
+    int32_t r;
+
+    for (r = 0; r < h_sc; ++r) {
+        int32_t py = gy + r;
+        int32_t shear_x = is_italic ? ((h_sc - 1 - r) / 4) : 0;
+        int32_t c;
+
+        if (py < surf->clip.y || py >= surf->clip.y + surf->clip.h) {
+            continue;
+        }
+
+        for (c = 0; c < w_draw; ++c) {
+            uint8_t cov = sol__sample_glyph_cov(g, c, r, scale);
+            int32_t px;
+            sol_color_t col;
+
+            if (is_bold && c > 0) {
+                uint8_t cov_l = sol__sample_glyph_cov(g, c - 1, r, scale);
+                if (cov_l > cov) {
+                    cov = cov_l;
+                }
+            }
+            if (cov == 0u) {
+                continue;
+            }
+
+            px = gx + c + shear_x;
+            if (px < surf->clip.x || px >= surf->clip.x + surf->clip.w) {
+                continue;
+            }
+
+            col = sol__eval_text_color(style, px, py, grad_x0, grad_w, grad_y0, grad_h,
+                                       override_color);
+            sol__plot_cov(surf, px, py, col, cov);
+        }
+    }
+}
+
+typedef enum sol__text_pass {
+    SOL__PASS_SELECTION = 0,
+    SOL__PASS_SHADOW,
+    SOL__PASS_OUTLINE,
+    SOL__PASS_FILL
+} sol__text_pass_t;
+
+SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, const char *utf8_base,
+                                       const char *line_start, const char *line_end,
+                                       bool append_ellipsis, int32_t x0, int32_t line_y,
+                                       int32_t line_w, int32_t ascent, int32_t line_h,
+                                       int32_t box_y, int32_t box_h, int32_t target_px,
+                                       int32_t space_adv, const sol_text_style_t *style,
+                                       sol__text_pass_t pass) {
+    const char *cur = line_start;
+    int32_t pen_x = x0;
+    int32_t baseline_y = line_y + ascent;
+    uint32_t prev_cp = 0u;
+    size_t glyphs = 0u;
+    bool did_ellipsis = false;
+
+    while (1) {
+        const char *char_start = cur;
+        uint32_t cp = 0u;
+        sol_glyph_bitmap_t g;
+        int32_t sc = 1;
+        int32_t kern = 0;
+        int32_t adv = 0;
+        bool has_px = false;
+        size_t byte_idx;
+        int32_t gx;
+        int32_t gy;
+
+        if (!did_ellipsis && sol_utf8_next(&cur, line_end, &cp)) {
+            byte_idx = (size_t)(char_start - utf8_base);
+        } else if (append_ellipsis && !did_ellipsis) {
+            /* Emit 3 dots via '.' glyph */
+            did_ellipsis = true;
+            cp = '.';
+            byte_idx = (size_t)(line_end - utf8_base);
+        } else {
+            break;
+        }
+
+        if (did_ellipsis) {
+            int dot;
+            for (dot = 0; dot < 3; ++dot) {
+                sol__text_lookup_cp(font, '.', prev_cp, target_px, space_adv, &g, &sc, &kern, &adv,
+                                    &has_px);
+                pen_x += kern + ((glyphs > 0u) ? style->letter_spacing : 0);
+                if (has_px) {
+                    gx = pen_x + g.bearing_x * sc;
+                    gy = baseline_y - g.bearing_y * sc;
+                    if (pass == SOL__PASS_SHADOW) {
+                        sol__draw_glyph_styled(surf, gx + style->shadow_x, gy + style->shadow_y, &g,
+                                               sc, style, x0, line_w, box_y, box_h,
+                                               style->shadow_color);
+                    } else if (pass == SOL__PASS_OUTLINE) {
+                        int32_t r = (style->outline_px > 3) ? 3 : style->outline_px;
+                        int32_t dy;
+                        int32_t dx;
+                        for (dy = -r; dy <= r; ++dy) {
+                            for (dx = -r; dx <= r; ++dx) {
+                                if ((dx != 0 || dy != 0) && (dx * dx + dy * dy <= r * r + 1)) {
+                                    sol__draw_glyph_styled(surf, gx + dx, gy + dy, &g, sc, style,
+                                                           x0, line_w, box_y, box_h,
+                                                           style->outline_color);
+                                }
+                            }
+                        }
+                    } else if (pass == SOL__PASS_FILL) {
+                        sol__draw_glyph_styled(surf, gx, gy, &g, sc, style, x0, line_w, box_y,
+                                               box_h, 0u);
+                    }
+                }
+                pen_x += adv;
+                prev_cp = '.';
+                glyphs++;
+            }
+            break;
+        }
+
+        sol__text_lookup_cp(font, cp, prev_cp, target_px, space_adv, &g, &sc, &kern, &adv, &has_px);
+        pen_x += kern + ((glyphs > 0u) ? style->letter_spacing : 0);
+
+        if (pass == SOL__PASS_SELECTION) {
+            if (SOL_COLOR_A(style->selection_bg) > 0u && style->sel_start < style->sel_end &&
+                byte_idx >= style->sel_start && byte_idx < style->sel_end) {
+                sol_fill_rect(surf, SOL_RECT(pen_x, line_y, adv + style->letter_spacing, line_h),
+                              style->selection_bg);
+            }
+        } else if (has_px) {
+            gx = pen_x + g.bearing_x * sc;
+            gy = baseline_y - g.bearing_y * sc;
+
+            if (pass == SOL__PASS_SHADOW) {
+                sol__draw_glyph_styled(surf, gx + style->shadow_x, gy + style->shadow_y, &g, sc,
+                                       style, x0, line_w, box_y, box_h, style->shadow_color);
+            } else if (pass == SOL__PASS_OUTLINE) {
+                int32_t r = (style->outline_px > 3) ? 3 : style->outline_px;
+                int32_t dy;
+                int32_t dx;
+                for (dy = -r; dy <= r; ++dy) {
+                    for (dx = -r; dx <= r; ++dx) {
+                        if ((dx != 0 || dy != 0) && (dx * dx + dy * dy <= r * r + 1)) {
+                            sol__draw_glyph_styled(surf, gx + dx, gy + dy, &g, sc, style, x0,
+                                                   line_w, box_y, box_h, style->outline_color);
+                        }
+                    }
+                }
+            } else if (pass == SOL__PASS_FILL) {
+                sol__draw_glyph_styled(surf, gx, gy, &g, sc, style, x0, line_w, box_y, box_h, 0u);
+            }
+        }
+
+        pen_x += adv;
+        prev_cp = cp;
+        glyphs++;
+    }
+
+    if (pass == SOL__PASS_FILL && line_w > 0) {
+        int32_t bar_h = SOL_MAX(1, target_px / 14);
+        if ((style->flags & SOL_TEXT_UNDERLINE) != 0u) {
+            int32_t uy = baseline_y + SOL_MAX(1, target_px / 10);
+            sol_color_t ucol =
+                sol__eval_text_color(style, x0 + line_w / 2, uy, x0, line_w, box_y, box_h, 0u);
+            sol_fill_rect(surf, SOL_RECT(x0, uy, line_w, bar_h), ucol);
+        }
+        if ((style->flags & SOL_TEXT_STRIKETHROUGH) != 0u) {
+            int32_t sy = baseline_y - (ascent / 3);
+            sol_color_t scol =
+                sol__eval_text_color(style, x0 + line_w / 2, sy, x0, line_w, box_y, box_h, 0u);
+            sol_fill_rect(surf, SOL_RECT(x0, sy, line_w, bar_h), scol);
+        }
+    }
+}
+
+SOL_PRIVATE void sol__text_apply_ellipsis(sol_font_t *font, const char *start, const char *end,
+                                          const sol_text_style_t *style, int32_t max_width,
+                                          int32_t target_px, int32_t space_adv,
+                                          const char **out_end, int32_t *out_w, bool *out_ell) {
+    int32_t full_w = sol__text_measure_span(font, start, end, style, target_px, space_adv);
+    int32_t dots_w;
+    int32_t budget;
+    const char *cur = start;
+    uint32_t prev_cp = 0u;
+    int32_t w = 0;
+    size_t glyphs = 0u;
+
+    if (max_width <= 0 || full_w <= max_width) {
+        *out_end = end;
+        *out_w = full_w;
+        *out_ell = false;
+        return;
+    }
+
+    dots_w = sol__text_measure_span(font, "...", NULL, style, target_px, space_adv);
+    budget = max_width - dots_w;
+    if (budget <= 0) {
+        *out_end = start;
+        *out_w = dots_w;
+        *out_ell = true;
+        return;
+    }
+
+    while (1) {
+        const char *prev_p = cur;
+        uint32_t cp = 0u;
+        sol_glyph_bitmap_t g;
+        int32_t sc = 1;
+        int32_t kern = 0;
+        int32_t adv = 0;
+        bool has_px = false;
+        int32_t step_w;
+
+        if (!sol_utf8_next(&cur, end, &cp)) {
+            break;
+        }
+        sol__text_lookup_cp(font, cp, prev_cp, target_px, space_adv, &g, &sc, &kern, &adv, &has_px);
+        step_w = kern + adv + ((glyphs > 0u) ? style->letter_spacing : 0);
+        if (w + step_w > budget) {
+            *out_end = prev_p;
+            *out_w = w + dots_w;
+            *out_ell = true;
+            return;
+        }
+        w += step_w;
+        prev_cp = cp;
+        glyphs++;
+    }
+
+    *out_end = end;
+    *out_w = full_w;
+    *out_ell = false;
+}
+
+void sol_text_measure(sol_font_t *font, const char *utf8, size_t byte_len,
+                      const sol_text_style_t *style, int32_t max_width, sol_text_wrap_t wrap,
+                      sol_text_metrics_t *out_metrics) {
+    sol_text_style_t def_st;
+    const sol_text_style_t *st;
+    const char *str_end;
+    const char *p;
+    int32_t asc = 0;
+    int32_t desc = 0;
+    int32_t line_h = 0;
+    int32_t space_adv = 0;
+    int32_t target_px;
+    int32_t max_w = 0;
+    int32_t lines = 0;
+
+    if (out_metrics == NULL) {
+        return;
+    }
+    SOL_MEMSET(out_metrics, 0, sizeof(*out_metrics));
+    if (font == NULL || utf8 == NULL) {
+        return;
+    }
+
+    def_st = sol_text_style_default(SOL_COLOR_WHITE);
+    st = (style != NULL) ? style : &def_st;
+    target_px =
+        (st->px_height > 0) ? st->px_height : ((font->pixel_height > 0) ? font->pixel_height : 16);
+    sol__text_font_metrics(font, target_px, &asc, &desc, &line_h, &space_adv);
+
+    str_end = (byte_len == (size_t)-1) ? NULL : (utf8 + byte_len);
+    p = utf8;
+
+    while (1) {
+        sol__text_line_t line;
+        bool at_end = (str_end != NULL) ? (p >= str_end) : (*p == '\0');
+        if (at_end) {
+            if (lines == 0) {
+                lines = 1;
+            }
+            break;
+        }
+
+        sol__text_next_line(font, p, str_end, st, max_width, wrap, target_px, space_adv, &line);
+        if (line.width > max_w) {
+            max_w = line.width;
+        }
+        lines++;
+        p = line.next;
+        if (line.ended_by_newline && ((str_end != NULL) ? (p >= str_end) : (*p == '\0'))) {
+            lines++;
+            break;
+        }
+    }
+
+    out_metrics->width = max_w;
+    out_metrics->line_count = lines;
+    out_metrics->ascent = asc;
+    out_metrics->descent = desc;
+    out_metrics->height = (lines > 0) ? (lines * line_h + (lines - 1) * st->line_spacing) : 0;
+}
+
+void sol_text_draw(sol_surface_t *surf, sol_font_t *font, int32_t x, int32_t y, const char *utf8,
+                   size_t byte_len, const sol_text_style_t *style) {
+    sol_text_metrics_t m;
+    sol_text_measure(font, utf8, byte_len, style, 0, SOL_WRAP_NONE, &m);
+    sol_text_draw_box(
+        surf, font,
+        SOL_RECT(x, y, (m.width > 0) ? (m.width + 16) : 16, (m.height > 0) ? (m.height + 16) : 32),
+        utf8, byte_len, style, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
+}
+
+void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, const char *utf8,
+                       size_t byte_len, const sol_text_style_t *style, sol_text_align_t align,
+                       sol_text_valign_t valign, sol_text_wrap_t wrap) {
+    sol_text_style_t def_st;
+    const sol_text_style_t *st;
+    const char *str_end;
+    const char *p;
+    int32_t asc = 0;
+    int32_t desc = 0;
+    int32_t line_h = 0;
+    int32_t space_adv = 0;
+    int32_t target_px;
+    sol_text_metrics_t metrics;
+    int32_t step_y;
+    int32_t cur_y;
+    int32_t max_lines;
+    int32_t line_idx = 0;
+
+    if (surf == NULL || surf->pixels == NULL || font == NULL || utf8 == NULL || box.w <= 0 ||
+        box.h <= 0) {
+        return;
+    }
+
+    def_st = sol_text_style_default(SOL_COLOR_WHITE);
+    st = (style != NULL) ? style : &def_st;
+    target_px =
+        (st->px_height > 0) ? st->px_height : ((font->pixel_height > 0) ? font->pixel_height : 16);
+    sol__text_font_metrics(font, target_px, &asc, &desc, &line_h, &space_adv);
+    sol_text_measure(font, utf8, byte_len, st, box.w, wrap, &metrics);
+
+    step_y = line_h + st->line_spacing;
+    if (step_y <= 0) {
+        step_y = 1;
+    }
+
+    if (valign == SOL_VALIGN_MIDDLE) {
+        cur_y = box.y + (box.h - metrics.height) / 2;
+    } else if (valign == SOL_VALIGN_BOTTOM) {
+        cur_y = box.y + box.h - metrics.height;
+    } else {
+        cur_y = box.y;
+    }
+
+    max_lines = ((st->flags & SOL_TEXT_ELLIPSIS) != 0u && box.h >= line_h)
+                    ? (1 + (box.h - line_h) / step_y)
+                    : 0;
+    str_end = (byte_len == (size_t)-1) ? NULL : (utf8 + byte_len);
+    p = utf8;
+
+    while (1) {
+        sol__text_line_t line;
+        const char *draw_end;
+        int32_t draw_w;
+        bool use_ell = false;
+        int32_t line_x;
+        bool at_end = (str_end != NULL) ? (p >= str_end) : (*p == '\0');
+        bool is_last_fit;
+
+        if (at_end) {
+            break;
+        }
+        if (cur_y >= box.y + box.h) {
+            break;
+        }
+
+        sol__text_next_line(font, p, str_end, st, box.w, wrap, target_px, space_adv, &line);
+        line_idx++;
+        draw_end = line.end;
+        draw_w = line.width;
+
+        is_last_fit = (max_lines > 0 && line_idx == max_lines &&
+                       ((str_end != NULL) ? (line.next < str_end) : (*line.next != '\0')));
+
+        if ((st->flags & SOL_TEXT_ELLIPSIS) != 0u && (wrap == SOL_WRAP_NONE || is_last_fit)) {
+            if (is_last_fit && draw_w <= box.w) {
+                /* Force ellipsis on clipped multiline overflow */
+                sol__text_apply_ellipsis(font, line.start, line.end, st, SOL_MIN(box.w, draw_w - 1),
+                                         target_px, space_adv, &draw_end, &draw_w, &use_ell);
+            } else {
+                sol__text_apply_ellipsis(font, line.start, line.end, st, box.w, target_px,
+                                         space_adv, &draw_end, &draw_w, &use_ell);
+            }
+        }
+
+        if (align == SOL_ALIGN_CENTER) {
+            line_x = box.x + (box.w - draw_w) / 2;
+        } else if (align == SOL_ALIGN_RIGHT) {
+            line_x = box.x + box.w - draw_w;
+        } else {
+            line_x = box.x;
+        }
+
+        if (cur_y + line_h > box.y) {
+            if (SOL_COLOR_A(st->selection_bg) > 0u && st->sel_start < st->sel_end) {
+                sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x,
+                                      cur_y, draw_w, asc, line_h, box.y, box.h, target_px,
+                                      space_adv, st, SOL__PASS_SELECTION);
+            }
+            if (SOL_COLOR_A(st->shadow_color) > 0u) {
+                sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x,
+                                      cur_y, draw_w, asc, line_h, box.y, box.h, target_px,
+                                      space_adv, st, SOL__PASS_SHADOW);
+            }
+            if (SOL_COLOR_A(st->outline_color) > 0u && st->outline_px > 0) {
+                sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x,
+                                      cur_y, draw_w, asc, line_h, box.y, box.h, target_px,
+                                      space_adv, st, SOL__PASS_OUTLINE);
+            }
+            sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x, cur_y,
+                                  draw_w, asc, line_h, box.y, box.h, target_px, space_adv, st,
+                                  SOL__PASS_FILL);
+        }
+
+        if (is_last_fit) {
+            break;
+        }
+        cur_y += step_y;
+        p = line.next;
+    }
+}
+
+size_t sol_text_hit_test(sol_font_t *font, const char *utf8, size_t byte_len,
+                         const sol_text_style_t *style, int32_t max_width, sol_text_wrap_t wrap,
+                         int32_t rel_x, int32_t rel_y) {
+    sol_text_style_t def_st;
+    const sol_text_style_t *st;
+    const char *str_end;
+    const char *p;
+    int32_t asc = 0;
+    int32_t desc = 0;
+    int32_t line_h = 0;
+    int32_t space_adv = 0;
+    int32_t target_px;
+    int32_t step_y;
+    int32_t cur_y = 0;
+    int32_t target_line_idx;
+    int32_t line_idx = 0;
+
+    if (font == NULL || utf8 == NULL) {
+        return 0u;
+    }
+
+    def_st = sol_text_style_default(SOL_COLOR_WHITE);
+    st = (style != NULL) ? style : &def_st;
+    target_px =
+        (st->px_height > 0) ? st->px_height : ((font->pixel_height > 0) ? font->pixel_height : 16);
+    sol__text_font_metrics(font, target_px, &asc, &desc, &line_h, &space_adv);
+    step_y = SOL_MAX(1, line_h + st->line_spacing);
+
+    if (rel_y <= 0) {
+        target_line_idx = 0;
+    } else {
+        target_line_idx = rel_y / step_y;
+    }
+
+    str_end = (byte_len == (size_t)-1) ? NULL : (utf8 + byte_len);
+    p = utf8;
+
+    while (1) {
+        sol__text_line_t line;
+        bool at_end = (str_end != NULL) ? (p >= str_end) : (*p == '\0');
+        if (at_end) {
+            return (size_t)(p - utf8);
+        }
+
+        sol__text_next_line(font, p, str_end, st, max_width, wrap, target_px, space_adv, &line);
+
+        if (line_idx == target_line_idx ||
+            ((str_end != NULL) ? (line.next >= str_end) : (*line.next == '\0'))) {
+            const char *cur = line.start;
+            int32_t pen_x = 0;
+            uint32_t prev_cp = 0u;
+            size_t glyphs = 0u;
+
+            if (rel_x <= 0) {
+                return (size_t)(line.start - utf8);
+            }
+            while (1) {
+                const char *char_start = cur;
+                uint32_t cp = 0u;
+                sol_glyph_bitmap_t g;
+                int32_t sc = 1;
+                int32_t kern = 0;
+                int32_t adv = 0;
+                bool has_px = false;
+                int32_t step_w;
+
+                if (!sol_utf8_next(&cur, line.end, &cp)) {
+                    return (size_t)(line.end - utf8);
+                }
+                sol__text_lookup_cp(font, cp, prev_cp, target_px, space_adv, &g, &sc, &kern, &adv,
+                                    &has_px);
+                step_w = kern + adv + ((glyphs > 0u) ? st->letter_spacing : 0);
+                if (rel_x < pen_x + step_w / 2) {
+                    return (size_t)(char_start - utf8);
+                }
+                pen_x += step_w;
+                prev_cp = cp;
+                glyphs++;
+            }
+        }
+
+        cur_y += step_y;
+        (void)cur_y;
+        line_idx++;
+        p = line.next;
+    }
+}
+
+sol_rect_t sol_text_cursor_rect(sol_font_t *font, const char *utf8, size_t byte_len,
+                                const sol_text_style_t *style, int32_t max_width,
+                                sol_text_wrap_t wrap, size_t byte_cursor) {
+    sol_text_style_t def_st;
+    const sol_text_style_t *st;
+    const char *str_end;
+    const char *p;
+    int32_t asc = 0;
+    int32_t desc = 0;
+    int32_t line_h = 0;
+    int32_t space_adv = 0;
+    int32_t target_px;
+    int32_t step_y;
+    int32_t cur_y = 0;
+
+    if (font == NULL || utf8 == NULL) {
+        return SOL_RECT(0, 0, 2, 16);
+    }
+
+    def_st = sol_text_style_default(SOL_COLOR_WHITE);
+    st = (style != NULL) ? style : &def_st;
+    target_px =
+        (st->px_height > 0) ? st->px_height : ((font->pixel_height > 0) ? font->pixel_height : 16);
+    sol__text_font_metrics(font, target_px, &asc, &desc, &line_h, &space_adv);
+    step_y = SOL_MAX(1, line_h + st->line_spacing);
+
+    str_end = (byte_len == (size_t)-1) ? NULL : (utf8 + byte_len);
+    p = utf8;
+
+    while (1) {
+        sol__text_line_t line;
+        bool at_end = (str_end != NULL) ? (p >= str_end) : (*p == '\0');
+        size_t end_off;
+
+        if (at_end) {
+            return SOL_RECT(0, cur_y, 2, line_h);
+        }
+
+        sol__text_next_line(font, p, str_end, st, max_width, wrap, target_px, space_adv, &line);
+        end_off = (size_t)(line.end - utf8);
+
+        if (byte_cursor <= end_off ||
+            (!line.ended_by_newline &&
+             ((str_end != NULL) ? (line.next >= str_end) : (*line.next == '\0')))) {
+            const char *limit = utf8 + byte_cursor;
+            if (limit > line.end) {
+                limit = line.end;
+            }
+            return SOL_RECT(
+                sol__text_measure_span(font, line.start, limit, st, target_px, space_adv), cur_y, 2,
+                line_h);
+        }
+
+        cur_y += step_y;
+        p = line.next;
+    }
+}
+/* === END sol_text.c === */
+
+/* === BEGIN sol_layout.c === */
+
+#define SOL__LAYOUT_MAX_DEPTH 64
+
+sol_layout_style_t sol_layout_style_default(void) {
+    sol_layout_style_t st;
+    SOL_MEMSET(&st, 0, sizeof(st));
+    st.dir = SOL_DIR_COL;
+    st.width = SOL_AUTO();
+    st.height = SOL_AUTO();
+    st.main_align = SOL_MAIN_START;
+    st.cross_align = SOL_CROSS_START;
+    return st;
+}
+
+void sol_node_init(sol_node_t *node) {
+    if (node == NULL) {
+        return;
+    }
+    SOL_MEMSET(node, 0, sizeof(*node));
+    node->style = sol_layout_style_default();
+}
+
+void sol_node_add_child(sol_node_t *parent, sol_node_t *child) {
+    if (parent == NULL || child == NULL || parent == child) {
+        return;
+    }
+    if (child->parent != NULL) {
+        sol_node_remove(child);
+    }
+
+    child->parent = parent;
+    child->prev_sibling = parent->last_child;
+    child->next_sibling = NULL;
+
+    if (parent->last_child != NULL) {
+        parent->last_child->next_sibling = child;
+    } else {
+        parent->first_child = child;
+    }
+    parent->last_child = child;
+}
+
+void sol_node_remove(sol_node_t *node) {
+    sol_node_t *p;
+    if (node == NULL || node->parent == NULL) {
+        return;
+    }
+    p = node->parent;
+
+    if (node->prev_sibling != NULL) {
+        node->prev_sibling->next_sibling = node->next_sibling;
+    } else {
+        p->first_child = node->next_sibling;
+    }
+
+    if (node->next_sibling != NULL) {
+        node->next_sibling->prev_sibling = node->prev_sibling;
+    } else {
+        p->last_child = node->prev_sibling;
+    }
+
+    node->parent = NULL;
+    node->prev_sibling = NULL;
+    node->next_sibling = NULL;
+}
+
+SOL_PRIVATE int32_t sol__clamp_dim(int32_t val, int32_t min_v, int32_t max_v) {
+    if (val < 0) {
+        val = 0;
+    }
+    if (min_v > 0 && val < min_v) {
+        val = min_v;
+    }
+    if (max_v > 0 && val > max_v) {
+        val = max_v;
+    }
+    return val;
+}
+
+SOL_PRIVATE void sol__layout_measure_pass(sol_node_t *node, int depth) {
+    sol_node_t *ch;
+    int32_t sum_main = 0;
+    int32_t max_cross = 0;
+    int32_t flow_count = 0;
+    int32_t pad_h;
+    int32_t pad_v;
+    int32_t cw;
+    int32_t ch_val;
+
+    if (node == NULL || node->style.hidden || depth >= SOL__LAYOUT_MAX_DEPTH) {
+        return;
+    }
+
+    pad_h = node->style.pad.left + node->style.pad.right;
+    pad_v = node->style.pad.top + node->style.pad.bottom;
+    cw = node->intrinsic_w;
+    ch_val = node->intrinsic_h;
+
+    for (ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+        int32_t child_w;
+        int32_t child_h;
+        if (ch->style.hidden) {
+            continue;
+        }
+        sol__layout_measure_pass(ch, depth + 1);
+        if (ch->style.floating) {
+            continue;
+        }
+
+        child_w = ch->resolved_w;
+        child_h = ch->resolved_h;
+
+        if (node->style.dir == SOL_DIR_ROW) {
+            sum_main += child_w;
+            if (child_h > max_cross) {
+                max_cross = child_h;
+            }
+        } else {
+            sum_main += child_h;
+            if (child_w > max_cross) {
+                max_cross = child_w;
+            }
+        }
+        flow_count++;
+    }
+
+    if (flow_count > 1 && node->style.gap > 0) {
+        sum_main += (flow_count - 1) * node->style.gap;
+    }
+
+    if (node->measure != NULL) {
+        int32_t mw = cw;
+        int32_t mh = ch_val;
+        node->measure(node, 0, 0, &mw, &mh);
+        cw = mw;
+        ch_val = mh;
+    }
+
+    if (node->style.width.kind == SOL_DIM_PX) {
+        node->resolved_w = node->style.width.val;
+    } else if (flow_count > 0) {
+        int32_t inner = (node->style.dir == SOL_DIR_ROW) ? sum_main : max_cross;
+        node->resolved_w = SOL_MAX(cw, inner) + pad_h;
+    } else {
+        node->resolved_w = cw + pad_h;
+    }
+
+    if (node->style.height.kind == SOL_DIM_PX) {
+        node->resolved_h = node->style.height.val;
+    } else if (flow_count > 0) {
+        int32_t inner = (node->style.dir == SOL_DIR_COL) ? sum_main : max_cross;
+        node->resolved_h = SOL_MAX(ch_val, inner) + pad_v;
+    } else {
+        node->resolved_h = ch_val + pad_v;
+    }
+
+    node->resolved_w = sol__clamp_dim(node->resolved_w, node->style.min_w, node->style.max_w);
+    node->resolved_h = sol__clamp_dim(node->resolved_h, node->style.min_h, node->style.max_h);
+}
+
+SOL_PRIVATE int32_t sol__resolve_static_dim(sol_dim_t dim, int32_t auto_val, int32_t avail,
+                                            int32_t min_v, int32_t max_v) {
+    int32_t res = auto_val;
+    if (dim.kind == SOL_DIM_PX) {
+        res = dim.val;
+    } else if (dim.kind == SOL_DIM_PCT) {
+        int32_t pct = (dim.val < 0) ? 0 : ((dim.val > 100) ? 100 : dim.val);
+        res = (int32_t)(((int64_t)avail * (int64_t)pct) / 100);
+    } else if (dim.kind == SOL_DIM_GROW) {
+        res = 0;
+    }
+    return sol__clamp_dim(res, min_v, max_v);
+}
+
+SOL_PRIVATE void sol__layout_solve_pass(sol_node_t *node, sol_rect_t assigned_rect, int depth) {
+    sol_node_t *ch;
+    int32_t pad_l;
+    int32_t pad_r;
+    int32_t pad_t;
+    int32_t pad_b;
+    int32_t inner_x;
+    int32_t inner_y;
+    int32_t inner_w;
+    int32_t inner_h;
+    bool is_row;
+    int32_t main_avail;
+    int32_t cross_avail;
+    int32_t flow_count = 0;
+    int32_t fixed_main = 0;
+    int64_t total_grow = 0;
+    int32_t gap_total = 0;
+    int32_t rem_main = 0;
+    const sol_node_t *last_grow_child = NULL;
+    int32_t grow_distributed = 0;
+    int32_t cursor_main;
+    int32_t extra_gap = 0;
+
+    if (node == NULL || node->style.hidden || depth >= SOL__LAYOUT_MAX_DEPTH) {
+        return;
+    }
+
+    node->rect = assigned_rect;
+    node->resolved_w = assigned_rect.w;
+    node->resolved_h = assigned_rect.h;
+
+    pad_l = node->style.pad.left;
+    pad_r = node->style.pad.right;
+    pad_t = node->style.pad.top;
+    pad_b = node->style.pad.bottom;
+
+    inner_x = assigned_rect.x + pad_l;
+    inner_y = assigned_rect.y + pad_t;
+    inner_w = assigned_rect.w - pad_l - pad_r;
+    inner_h = assigned_rect.h - pad_t - pad_b;
+    if (inner_w < 0) {
+        inner_w = 0;
+    }
+    if (inner_h < 0) {
+        inner_h = 0;
+    }
+    node->content_rect = SOL_RECT(inner_x, inner_y, inner_w, inner_h);
+
+    is_row = (node->style.dir == SOL_DIR_ROW);
+    main_avail = is_row ? inner_w : inner_h;
+    cross_avail = is_row ? inner_h : inner_w;
+
+    /* Step 1: Resolve non-grow sizes & collect grow weights */
+    for (ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+        if (ch->style.hidden) {
+            continue;
+        }
+        if (ch->style.floating) {
+            int32_t fw = sol__resolve_static_dim(ch->style.width, ch->resolved_w, inner_w,
+                                                 ch->style.min_w, ch->style.max_w);
+            int32_t fh = sol__resolve_static_dim(ch->style.height, ch->resolved_h, inner_h,
+                                                 ch->style.min_h, ch->style.max_h);
+            if (ch->style.width.kind == SOL_DIM_GROW) {
+                fw = inner_w;
+            }
+            if (ch->style.height.kind == SOL_DIM_GROW) {
+                fh = inner_h;
+            }
+            if (ch->measure != NULL && ch->style.height.kind == SOL_DIM_AUTO) {
+                int32_t mw = fw;
+                int32_t mh = fh;
+                ch->measure(ch, fw, fh, &mw, &mh);
+                fh = sol__clamp_dim(mh + ch->style.pad.top + ch->style.pad.bottom, ch->style.min_h,
+                                    ch->style.max_h);
+            }
+            sol__layout_solve_pass(ch,
+                                   SOL_RECT(assigned_rect.x + ch->style.float_x,
+                                            assigned_rect.y + ch->style.float_y, fw, fh),
+                                   depth + 1);
+            continue;
+        }
+
+        {
+            sol_dim_t main_dim = is_row ? ch->style.width : ch->style.height;
+            sol_dim_t cross_dim = is_row ? ch->style.height : ch->style.width;
+            int32_t auto_main = is_row ? ch->resolved_w : ch->resolved_h;
+            int32_t auto_cross = is_row ? ch->resolved_h : ch->resolved_w;
+            int32_t min_m = is_row ? ch->style.min_w : ch->style.min_h;
+            int32_t max_m = is_row ? ch->style.max_w : ch->style.max_h;
+            int32_t min_c = is_row ? ch->style.min_h : ch->style.min_w;
+            int32_t max_c = is_row ? ch->style.max_h : ch->style.max_w;
+            int32_t m_sz;
+            int32_t c_sz;
+
+            if (cross_dim.kind == SOL_DIM_GROW ||
+                (cross_dim.kind == SOL_DIM_AUTO && node->style.cross_align == SOL_CROSS_STRETCH)) {
+                c_sz = sol__clamp_dim(cross_avail, min_c, max_c);
+            } else {
+                c_sz = sol__resolve_static_dim(cross_dim, auto_cross, cross_avail, min_c, max_c);
+            }
+
+            if (main_dim.kind == SOL_DIM_GROW) {
+                int32_t w_weight = (main_dim.val > 0) ? main_dim.val : 1;
+                m_sz = sol__clamp_dim(0, min_m, max_m);
+                total_grow += (int64_t)w_weight;
+                last_grow_child = ch;
+            } else {
+                m_sz = sol__resolve_static_dim(main_dim, auto_main, main_avail, min_m, max_m);
+            }
+
+            /* Re-measure height-for-width (e.g., word-wrapped text inside constrained column) */
+            if (!is_row && main_dim.kind == SOL_DIM_AUTO && ch->measure != NULL) {
+                int32_t mw = c_sz;
+                int32_t mh = m_sz;
+                ch->measure(ch, c_sz, main_avail, &mw, &mh);
+                m_sz = sol__clamp_dim(mh + ch->style.pad.top + ch->style.pad.bottom, min_m, max_m);
+            }
+
+            if (is_row) {
+                ch->resolved_w = m_sz;
+                ch->resolved_h = c_sz;
+            } else {
+                ch->resolved_w = c_sz;
+                ch->resolved_h = m_sz;
+            }
+            fixed_main += m_sz;
+            flow_count++;
+        }
+    }
+
+    if (flow_count == 0) {
+        return;
+    }
+
+    if (flow_count > 1 && node->style.gap > 0) {
+        gap_total = (flow_count - 1) * node->style.gap;
+    }
+    rem_main = main_avail - fixed_main - gap_total;
+
+    /* Step 2: Distribute remaining space among SOL_DIM_GROW children */
+    if (total_grow > 0 && rem_main > 0) {
+        for (ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+            sol_dim_t main_dim;
+            if (ch->style.hidden || ch->style.floating) {
+                continue;
+            }
+            main_dim = is_row ? ch->style.width : ch->style.height;
+            if (main_dim.kind == SOL_DIM_GROW) {
+                int32_t weight = (main_dim.val > 0) ? main_dim.val : 1;
+                int32_t min_m = is_row ? ch->style.min_w : ch->style.min_h;
+                int32_t max_m = is_row ? ch->style.max_w : ch->style.max_h;
+                int32_t share;
+
+                if (ch == last_grow_child) {
+                    share = rem_main - grow_distributed;
+                } else {
+                    share = (int32_t)(((int64_t)rem_main * (int64_t)weight) / total_grow);
+                }
+                if (share < 0) {
+                    share = 0;
+                }
+                grow_distributed += share;
+
+                if (is_row) {
+                    ch->resolved_w = sol__clamp_dim(ch->resolved_w + share, min_m, max_m);
+                    if (ch->measure != NULL && ch->style.height.kind == SOL_DIM_AUTO) {
+                        int32_t mw = ch->resolved_w;
+                        int32_t mh = ch->resolved_h;
+                        ch->measure(ch, ch->resolved_w, cross_avail, &mw, &mh);
+                        ch->resolved_h =
+                            sol__clamp_dim(mh + ch->style.pad.top + ch->style.pad.bottom,
+                                           ch->style.min_h, ch->style.max_h);
+                    }
+                } else {
+                    ch->resolved_h = sol__clamp_dim(ch->resolved_h + share, min_m, max_m);
+                }
+            }
+        }
+        rem_main = 0;
+    }
+
+    /* Step 3: Compute main-axis alignment start & extra spacing */
+    cursor_main = is_row ? inner_x : inner_y;
+    if (rem_main > 0) {
+        switch (node->style.main_align) {
+        case SOL_MAIN_CENTER:
+            cursor_main += rem_main / 2;
+            break;
+        case SOL_MAIN_END:
+            cursor_main += rem_main;
+            break;
+        case SOL_MAIN_SPACE_BETWEEN:
+            if (flow_count > 1) {
+                extra_gap = rem_main / (flow_count - 1);
+            }
+            break;
+        case SOL_MAIN_SPACE_AROUND:
+            extra_gap = rem_main / flow_count;
+            cursor_main += extra_gap / 2;
+            break;
+        default:
+            break;
+        }
+    }
+
+    /* Step 4: Final child rects & recursive descent */
+    for (ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+        int32_t cw;
+        int32_t ch_val;
+        int32_t cx;
+        int32_t cy;
+        int32_t cross_pos;
+        int32_t cross_sz;
+
+        if (ch->style.hidden || ch->style.floating) {
+            continue;
+        }
+
+        cw = ch->resolved_w;
+        ch_val = ch->resolved_h;
+        cross_sz = is_row ? ch_val : cw;
+        cross_pos = is_row ? inner_y : inner_x;
+
+        if (node->style.cross_align == SOL_CROSS_CENTER) {
+            cross_pos += (cross_avail - cross_sz) / 2;
+        } else if (node->style.cross_align == SOL_CROSS_END) {
+            cross_pos += cross_avail - cross_sz;
+        }
+
+        if (is_row) {
+            cx = cursor_main;
+            cy = cross_pos;
+            cursor_main += cw + node->style.gap + extra_gap;
+        } else {
+            cx = cross_pos;
+            cy = cursor_main;
+            cursor_main += ch_val + node->style.gap + extra_gap;
+        }
+
+        sol__layout_solve_pass(ch, SOL_RECT(cx, cy, cw, ch_val), depth + 1);
+    }
+}
+
+void sol_layout_compute(sol_node_t *root, sol_rect_t bounds) {
+    if (root == NULL || root->style.hidden) {
+        return;
+    }
+    sol__layout_measure_pass(root, 0);
+    sol__layout_solve_pass(root, bounds, 0);
+}
+
+SOL_PRIVATE sol_node_t *sol__hit_test_rec(sol_node_t *node, int32_t x, int32_t y, int depth) {
+    sol_node_t *ch;
+
+    if (node == NULL || node->style.hidden || depth >= SOL__LAYOUT_MAX_DEPTH) {
+        return NULL;
+    }
+
+    /* Check floating children first (drawn on top, reverse sibling order) */
+    for (ch = node->last_child; ch != NULL; ch = ch->prev_sibling) {
+        if (ch->style.floating && !ch->style.hidden) {
+            sol_node_t *hit = sol__hit_test_rec(ch, x, y, depth + 1);
+            if (hit != NULL) {
+                return hit;
+            }
+        }
+    }
+
+    /* Check regular flow children in reverse sibling order */
+    for (ch = node->last_child; ch != NULL; ch = ch->prev_sibling) {
+        if (!ch->style.floating && !ch->style.hidden) {
+            sol_node_t *hit = sol__hit_test_rec(ch, x, y, depth + 1);
+            if (hit != NULL) {
+                return hit;
+            }
+        }
+    }
+
+    if (sol_rect_contains_point(node->rect, x, y)) {
+        return node;
+    }
+    return NULL;
+}
+
+sol_node_t *sol_node_hit_test(sol_node_t *root, int32_t x, int32_t y) {
+    return sol__hit_test_rec(root, x, y, 0);
+}
+/* === END sol_layout.c === */
+
+/* === BEGIN sol_ui.c === */
+
+#define SOL__UI_MAX_DEPTH 64
+#define SOL__UI_TITLE_H 32
+
+/* ============================================================================
+ * Built-in Themes
+ * ============================================================================ */
+
+sol_theme_t sol_theme_dark(void) {
+    sol_theme_t t;
+    t.bg = SOL_RGB(20, 22, 30);
+    t.panel_bg = SOL_ARGB(235, 30, 33, 45);
+    t.panel_border = SOL_ARGB(110, 255, 255, 255);
+    t.widget_bg = SOL_RGB(45, 50, 68);
+    t.widget_hover = SOL_RGB(58, 65, 88);
+    t.widget_press = SOL_RGB(35, 40, 56);
+    t.accent = SOL_RGB(80, 140, 255);
+    t.accent_hover = SOL_RGB(105, 160, 255);
+    t.accent_press = SOL_RGB(60, 115, 225);
+    t.text = SOL_RGB(240, 242, 248);
+    t.text_muted = SOL_RGB(150, 160, 185);
+    t.input_bg = SOL_RGB(16, 18, 26);
+    t.selection_bg = SOL_ARGB(185, 70, 130, 240);
+    t.shadow = SOL_ARGB(140, 0, 0, 0);
+    t.radius = 8;
+    t.font_size = 16;
+    return t;
+}
+
+sol_theme_t sol_theme_light(void) {
+    sol_theme_t t;
+    t.bg = SOL_RGB(242, 244, 248);
+    t.panel_bg = SOL_ARGB(245, 255, 255, 255);
+    t.panel_border = SOL_RGB(210, 215, 226);
+    t.widget_bg = SOL_RGB(228, 232, 240);
+    t.widget_hover = SOL_RGB(212, 218, 230);
+    t.widget_press = SOL_RGB(195, 202, 218);
+    t.accent = SOL_RGB(45, 115, 245);
+    t.accent_hover = SOL_RGB(65, 132, 255);
+    t.accent_press = SOL_RGB(32, 95, 215);
+    t.text = SOL_RGB(24, 28, 38);
+    t.text_muted = SOL_RGB(105, 115, 135);
+    t.input_bg = SOL_COLOR_WHITE;
+    t.selection_bg = SOL_ARGB(160, 90, 155, 255);
+    t.shadow = SOL_ARGB(65, 0, 0, 0);
+    t.radius = 8;
+    t.font_size = 16;
+    return t;
+}
+
+sol_theme_t sol_theme_equinox(void) {
+    sol_theme_t t;
+    t.bg = SOL_RGB(12, 13, 24);
+    t.panel_bg = SOL_ARGB(195, 22, 25, 44);
+    t.panel_border = SOL_ARGB(130, 130, 175, 255);
+    t.widget_bg = SOL_RGB(34, 38, 66);
+    t.widget_hover = SOL_RGB(48, 54, 92);
+    t.widget_press = SOL_RGB(26, 29, 52);
+    t.accent = SOL_RGB(145, 95, 255);
+    t.accent_hover = SOL_RGB(168, 125, 255);
+    t.accent_press = SOL_RGB(115, 70, 220);
+    t.text = SOL_RGB(242, 245, 255);
+    t.text_muted = SOL_RGB(145, 155, 195);
+    t.input_bg = SOL_RGB(15, 17, 32);
+    t.selection_bg = SOL_ARGB(195, 145, 95, 255);
+    t.shadow = SOL_ARGB(165, 0, 0, 0);
+    t.radius = 10;
+    t.font_size = 16;
+    return t;
+}
+
+/* ============================================================================
+ * Internal Helpers (UTF-8 Editing & Widget Measurement)
+ * ============================================================================ */
+
+SOL_PRIVATE size_t sol__ui_strlen(const char *s) {
+    size_t n = 0u;
+    if (s == NULL) {
+        return 0u;
+    }
+    while (s[n] != '\0') {
+        n++;
+    }
+    return n;
+}
+
+SOL_PRIVATE int32_t sol__ui_font_px(const sol_ui_ctx_t *ctx, const sol_widget_t *w) {
+    if (w->font_size > 0) {
+        return w->font_size;
+    }
+    if (ctx != NULL && ctx->theme.font_size > 0) {
+        return ctx->theme.font_size;
+    }
+    return 16;
+}
+
+SOL_PRIVATE sol_font_t *sol__ui_font(const sol_ui_ctx_t *ctx, const sol_widget_t *w) {
+    if (w->font != NULL) {
+        return w->font;
+    }
+    return (ctx != NULL) ? ctx->font : NULL;
+}
+
+SOL_PRIVATE int32_t sol__ui_radius(const sol_ui_ctx_t *ctx, const sol_widget_t *w) {
+    return (w->radius >= 0) ? w->radius : ctx->theme.radius;
+}
+
+SOL_PRIVATE void sol__ui_label_measure(sol_node_t *node, int32_t avail_w, int32_t avail_h,
+                                       int32_t *out_w, int32_t *out_h) {
+    sol_widget_t *w = (sol_widget_t *)node;
+    (void)avail_h;
+
+    if (w->font != NULL && w->text != NULL) {
+        sol_text_style_t st = sol_text_style_default(SOL_COLOR_WHITE);
+        sol_text_metrics_t m;
+        st.px_height = (w->font_size > 0) ? w->font_size : 16;
+        st.flags = w->text_flags;
+        sol_text_measure(w->font, w->text, (size_t)-1, &st,
+                         (avail_w > 0 && w->text_wrap != SOL_WRAP_NONE) ? avail_w : 0, w->text_wrap,
+                         &m);
+        *out_w = m.width;
+        *out_h = m.height;
+    } else {
+        *out_w = 0;
+        *out_h = 16;
+    }
+}
+
+SOL_PRIVATE void sol__ui_button_measure(sol_node_t *node, int32_t avail_w, int32_t avail_h,
+                                        int32_t *out_w, int32_t *out_h) {
+    sol_widget_t *w = (sol_widget_t *)node;
+    int32_t tw = 40;
+    int32_t th = 16;
+    (void)avail_w;
+    (void)avail_h;
+
+    if (w->font != NULL && w->text != NULL) {
+        sol_text_style_t st = sol_text_style_default(SOL_COLOR_WHITE);
+        sol_text_metrics_t m;
+        st.px_height = (w->font_size > 0) ? w->font_size : 16;
+        sol_text_measure(w->font, w->text, (size_t)-1, &st, 0, SOL_WRAP_NONE, &m);
+        tw = m.width;
+        th = m.height;
+    }
+    *out_w = tw + 24;
+    *out_h = SOL_MAX(30, th + 14);
+}
+
+SOL_PRIVATE void sol__ui_toggle_measure(sol_node_t *node, int32_t avail_w, int32_t avail_h,
+                                        int32_t *out_w, int32_t *out_h) {
+    sol_widget_t *w = (sol_widget_t *)node;
+    int32_t ctrl_w = (w->kind == SOL_WIDGET_TOGGLE) ? 42 : 22;
+    int32_t tw = 0;
+    int32_t th = 22;
+    (void)avail_w;
+    (void)avail_h;
+
+    if (w->font != NULL && w->text != NULL && w->text[0] != '\0') {
+        sol_text_style_t st = sol_text_style_default(SOL_COLOR_WHITE);
+        sol_text_metrics_t m;
+        st.px_height = (w->font_size > 0) ? w->font_size : 16;
+        sol_text_measure(w->font, w->text, (size_t)-1, &st, 0, SOL_WRAP_NONE, &m);
+        tw = 8 + m.width;
+        th = SOL_MAX(22, m.height);
+    }
+    *out_w = ctrl_w + tw;
+    *out_h = th;
+}
+
+/* ============================================================================
+ * Widget Initializers
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__ui_base_init(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                                   sol_widget_kind_t kind) {
+    SOL_MEMSET(w, 0, sizeof(*w));
+    sol_node_init(&w->node);
+    w->kind = kind;
+    w->font = (ctx != NULL) ? ctx->font : NULL;
+    w->font_size = (ctx != NULL) ? ctx->theme.font_size : 16;
+    w->radius = -1;
+    w->border_px = 1;
+    w->node.user_data = w;
+    if (parent != NULL) {
+        sol_node_add_child(&parent->node, &w->node);
+    }
+}
+
+void sol_ui_init(sol_ui_ctx_t *ctx, sol_font_t *font, const sol_theme_t *theme) {
+    if (ctx == NULL) {
+        return;
+    }
+    SOL_MEMSET(ctx, 0, sizeof(*ctx));
+    ctx->font = font;
+    ctx->theme = (theme != NULL) ? *theme : sol_theme_dark();
+}
+
+void sol_ui_box(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_BOX);
+    w->node.style.pad = SOL_PAD_ALL(12);
+    w->node.style.gap = 8;
+}
+
+void sol_ui_label(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, const char *text) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_LABEL);
+    w->text = text;
+    w->text_wrap = SOL_WRAP_WORD;
+    w->node.measure = sol__ui_label_measure;
+}
+
+void sol_ui_button(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, const char *label) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_BUTTON);
+    w->text = label;
+    w->text_align = SOL_ALIGN_CENTER;
+    w->node.measure = sol__ui_button_measure;
+}
+
+void sol_ui_checkbox(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, const char *label,
+                     bool checked) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_CHECKBOX);
+    w->text = label;
+    w->checked = checked;
+    w->anim_t = checked ? 255u : 0u;
+    w->node.measure = sol__ui_toggle_measure;
+}
+
+void sol_ui_toggle(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, const char *label,
+                   bool checked) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_TOGGLE);
+    w->text = label;
+    w->checked = checked;
+    w->anim_t = checked ? 255u : 0u;
+    w->node.measure = sol__ui_toggle_measure;
+}
+
+void sol_ui_slider(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, int32_t min_val,
+                   int32_t max_val, int32_t value) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_SLIDER);
+    w->min_val = min_val;
+    w->max_val = (max_val > min_val) ? max_val : (min_val + 100);
+    w->value = (value < w->min_val) ? w->min_val : ((value > w->max_val) ? w->max_val : value);
+    w->node.style.height = SOL_PX(24);
+    w->node.style.min_w = 100;
+}
+
+void sol_ui_progress(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, int32_t min_val,
+                     int32_t max_val, int32_t value) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_PROGRESS);
+    w->min_val = min_val;
+    w->max_val = (max_val > min_val) ? max_val : (min_val + 100);
+    w->value = (value < w->min_val) ? w->min_val : ((value > w->max_val) ? w->max_val : value);
+    w->node.style.height = SOL_PX(16);
+    w->node.style.min_w = 100;
+}
+
+void sol_ui_input(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, char *buf, size_t cap,
+                  const char *placeholder) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_TEXT_INPUT);
+    w->input_buf = buf;
+    w->input_cap = cap;
+    w->placeholder = placeholder;
+    if (buf != NULL && cap > 0u) {
+        size_t len = sol__ui_strlen(buf);
+        if (len >= cap) {
+            len = cap - 1u;
+            buf[len] = '\0';
+        }
+        w->input_len = len;
+        w->cursor_byte = len;
+    }
+    w->node.style.height = SOL_PX(34);
+    w->node.style.min_w = 120;
+}
+
+void sol_ui_scroll(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_SCROLL);
+    w->node.style.pad = SOL_PAD(8, 16, 8, 8);
+    w->node.style.gap = 6;
+}
+
+void sol_ui_window(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, const char *title,
+                   sol_rect_t initial_rect) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_WINDOW);
+    w->text = title;
+    w->has_shadow = true;
+    w->resizable = true;
+    w->node.style.floating = true;
+    w->node.style.float_x = initial_rect.x;
+    w->node.style.float_y = initial_rect.y;
+    w->node.style.width = SOL_PX(initial_rect.w);
+    w->node.style.height = SOL_PX(initial_rect.h);
+    w->node.style.pad = SOL_PAD(SOL__UI_TITLE_H + 10, 12, 12, 12);
+    w->node.style.gap = 8;
+}
+
+void sol_ui_separator(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_SEPARATOR);
+    w->node.style.height = SOL_PX(5);
+    w->node.style.width = SOL_GROW(1);
+}
+
+SOL_PRIVATE void sol__ui_ws_measure(sol_node_t *node, int32_t avail_w, int32_t avail_h,
+                                    int32_t *out_w, int32_t *out_h) {
+    sol_widget_t *w = (sol_widget_t *)node;
+    int32_t cnt = (w->ws_count > 0) ? w->ws_count : 1;
+    (void)avail_w;
+    (void)avail_h;
+    *out_w = cnt * 24 + 8;
+    *out_h = 28;
+}
+
+void sol_ui_menu(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, int32_t x, int32_t y,
+                 int32_t width) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_MENU);
+    w->has_shadow = true;
+    w->blur_radius = 6;
+    w->node.style.floating = true;
+    w->node.style.float_x = x;
+    w->node.style.float_y = y;
+    w->node.style.width = SOL_PX((width > 40) ? width : 160);
+    w->node.style.pad = SOL_PAD_ALL(6);
+    w->node.style.gap = 4;
+    w->node.style.cross_align = SOL_CROSS_STRETCH;
+}
+
+void sol_ui_dock(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, sol_layout_dir_t dir) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_DOCK);
+    w->has_shadow = true;
+    w->blur_radius = 10;
+    w->node.style.dir = dir;
+    w->node.style.pad = SOL_PAD_ALL(6);
+    w->node.style.gap = 6;
+    w->node.style.cross_align = SOL_CROSS_CENTER;
+}
+
+void sol_ui_workspaces(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, int32_t count,
+                       int32_t active_ws) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_WORKSPACES);
+    w->ws_count = (count > 0 && count <= 16) ? count : 4;
+    w->active_ws = (active_ws >= 0 && active_ws < w->ws_count) ? active_ws : 0;
+    w->occupied_mask = 1u << (uint32_t)w->active_ws;
+    w->node.measure = sol__ui_ws_measure;
+}
+
+void sol_ui_tray_icon(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                      const sol_surface_t *icon, const char *tooltip) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_TRAY_ICON);
+    w->icon = icon;
+    w->tooltip = tooltip;
+    w->node.style.width = SOL_PX(28);
+    w->node.style.height = SOL_PX(28);
+}
+
+void sol_ui_set_clipboard(sol_ui_ctx_t *ctx, sol_clipboard_get_fn get_fn,
+                          sol_clipboard_set_fn set_fn, void *user_data) {
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->clipboard_get = get_fn;
+    ctx->clipboard_set = set_fn;
+    ctx->clipboard_user = user_data;
+}
+
+SOL_PRIVATE void sol__ui_tabs_measure(sol_node_t *node, int32_t avail_w, int32_t avail_h,
+                                      int32_t *out_w, int32_t *out_h) {
+    sol_widget_t *w = (sol_widget_t *)node;
+    int32_t cnt = (w->tab_count > 0) ? w->tab_count : 1;
+    (void)avail_w;
+    (void)avail_h;
+    *out_w = cnt * 84;
+    *out_h = 32;
+}
+
+void sol_ui_radio(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, const char *label,
+                  int32_t group_id, bool checked) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_RADIO);
+    w->text = label;
+    w->group_id = group_id;
+    w->checked = checked;
+    w->anim_t = checked ? 255u : 0u;
+    w->node.measure = sol__ui_toggle_measure;
+}
+
+void sol_ui_tabs(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                 const char *const *labels, int32_t count, int32_t active_tab) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_TABS);
+    w->tab_labels = labels;
+    w->tab_count = (count > 0) ? count : 1;
+    w->active_tab = (active_tab >= 0 && active_tab < w->tab_count) ? active_tab : 0;
+    w->node.measure = sol__ui_tabs_measure;
+}
+
+void sol_ui_modal(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent, const char *title,
+                  int32_t width, int32_t height) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_MODAL);
+    w->text = title;
+    w->has_shadow = true;
+    w->blur_radius = 8;
+    w->close_on_backdrop = true;
+    w->node.style.floating = true;
+    w->node.style.width = SOL_PX((width > 160) ? width : 320);
+    w->node.style.height = SOL_PX((height > 100) ? height : 180);
+    w->node.style.pad = SOL_PAD(SOL__UI_TITLE_H + 12, 14, 14, 14);
+    w->node.style.gap = 8;
+}
+
+void sol_ui_canvas(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
+                   sol_widget_draw_fn on_draw, void *user_data) {
+    if (w == NULL) {
+        return;
+    }
+    sol__ui_base_init(ctx, w, parent, SOL_WIDGET_CANVAS);
+    w->on_draw = on_draw;
+    w->draw_user = user_data;
+    w->border_px = 0;
+}
+
+/* ============================================================================
+ * Scroll Shift & Tree Traversal
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__ui_shift_subtree(sol_node_t *node, int32_t dx, int32_t dy, int depth) {
+    sol_node_t *ch;
+    if (node == NULL || depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    node->rect.x += dx;
+    node->rect.y += dy;
+    node->content_rect.x += dx;
+    node->content_rect.y += dy;
+    for (ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_shift_subtree(ch, dx, dy, depth + 1);
+    }
+}
+
+SOL_PRIVATE void sol__ui_prepare_tree(sol_ui_ctx_t *ctx, sol_widget_t *w, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || w->node.style.hidden || depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    w->clicked = false;
+    w->changed = false;
+    w->submitted = false;
+    w->hovered = false;
+    w->pressed = false;
+    w->focused = (ctx->focused == w);
+    if (w->font == NULL) {
+        w->font = ctx->font;
+    }
+
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_prepare_tree(ctx, (sol_widget_t *)ch, depth + 1);
+    }
+}
+
+SOL_PRIVATE void sol__ui_apply_scrolls(sol_widget_t *w, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || w->node.style.hidden || depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_apply_scrolls((sol_widget_t *)ch, depth + 1);
+    }
+
+    if (w->kind == SOL_WIDGET_SCROLL) {
+        int32_t max_bottom = w->node.content_rect.y;
+        int32_t max_scroll;
+        for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+            if (!ch->style.hidden && !ch->style.floating) {
+                int32_t b = ch->rect.y + ch->rect.h;
+                if (b > max_bottom) {
+                    max_bottom = b;
+                }
+            }
+        }
+        w->content_h = max_bottom - w->node.content_rect.y;
+        max_scroll = w->content_h - w->node.content_rect.h;
+        if (max_scroll < 0) {
+            max_scroll = 0;
+        }
+        if (w->scroll_y < 0) {
+            w->scroll_y = 0;
+        } else if (w->scroll_y > max_scroll) {
+            w->scroll_y = max_scroll;
+        }
+
+        if (w->scroll_y > 0) {
+            for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+                if (!ch->style.hidden && !ch->style.floating) {
+                    sol__ui_shift_subtree(ch, 0, -w->scroll_y, 0);
+                }
+            }
+        }
+    }
+}
+
+/* ============================================================================
+ * Hit-Testing (Respects Scroll Clip & Floating Windows)
+ * ============================================================================ */
+
+SOL_PRIVATE sol_widget_t *sol__ui_hit_rec(sol_widget_t *w, int32_t x, int32_t y, sol_rect_t clip,
+                                          int depth) {
+    sol_rect_t eff;
+    sol_node_t *ch;
+
+    if (w == NULL || w->node.style.hidden ||
+        ((w->kind == SOL_WIDGET_WINDOW || w->kind == SOL_WIDGET_MODAL) && w->closed) ||
+        depth >= SOL__UI_MAX_DEPTH) {
+        return NULL;
+    }
+
+    eff = w->node.style.floating ? w->node.rect : sol_rect_intersect(w->node.rect, clip);
+
+    /* Floating children first (topmost Z) */
+    for (ch = w->node.last_child; ch != NULL; ch = ch->prev_sibling) {
+        if (ch->style.floating) {
+            sol_widget_t *hit = sol__ui_hit_rec((sol_widget_t *)ch, x, y, w->node.rect, depth + 1);
+            if (hit != NULL) {
+                return hit;
+            }
+        }
+    }
+
+    /* Regular children clipped to content_rect if scroll container */
+    if (eff.w > 0 && eff.h > 0 && sol_rect_contains_point(eff, x, y)) {
+        sol_rect_t child_clip =
+            (w->kind == SOL_WIDGET_SCROLL) ? sol_rect_intersect(eff, w->node.content_rect) : eff;
+        for (ch = w->node.last_child; ch != NULL; ch = ch->prev_sibling) {
+            if (!ch->style.floating) {
+                sol_widget_t *hit =
+                    sol__ui_hit_rec((sol_widget_t *)ch, x, y, child_clip, depth + 1);
+                if (hit != NULL) {
+                    return hit;
+                }
+            }
+        }
+        return w;
+    }
+
+    return NULL;
+}
+
+SOL_PRIVATE sol_widget_t *sol__ui_find_scroll_ancestor(sol_widget_t *w) {
+    sol_node_t *cur = (w != NULL) ? &w->node : NULL;
+    while (cur != NULL) {
+        sol_widget_t *cw = (sol_widget_t *)cur;
+        if (cw->kind == SOL_WIDGET_SCROLL) {
+            return cw;
+        }
+        cur = cur->parent;
+    }
+    return NULL;
+}
+
+/* ============================================================================
+ * UTF-8 TextInput Editing Helpers
+ * ============================================================================ */
+
+SOL_PRIVATE size_t sol__ui_utf8_prev(const char *buf, size_t pos) {
+    if (pos == 0u) {
+        return 0u;
+    }
+    pos--;
+    while (pos > 0u && (((uint8_t)buf[pos]) & 0xC0u) == 0x80u) {
+        pos--;
+    }
+    return pos;
+}
+
+SOL_PRIVATE size_t sol__ui_utf8_next(const char *buf, size_t len, size_t pos) {
+    if (pos >= len) {
+        return len;
+    }
+    pos++;
+    while (pos < len && (((uint8_t)buf[pos]) & 0xC0u) == 0x80u) {
+        pos++;
+    }
+    return pos;
+}
+
+SOL_PRIVATE void sol__ui_input_delete_range(sol_widget_t *w, size_t a, size_t b) {
+    if (a >= b || b > w->input_len) {
+        return;
+    }
+    SOL_MEMMOVE(w->input_buf + a, w->input_buf + b, w->input_len - b + 1u);
+    w->input_len -= (b - a);
+    w->cursor_byte = a;
+    w->sel_anchor = a;
+    w->sel_active = a;
+    w->changed = true;
+}
+
+SOL_PRIVATE void sol__ui_input_insert(sol_widget_t *w, const char *ins, size_t ins_len) {
+    size_t s0;
+    size_t s1;
+    if (w->input_buf == NULL || w->input_cap <= 1u || ins == NULL || ins_len == 0u) {
+        return;
+    }
+    s0 = SOL_MIN(w->sel_anchor, w->sel_active);
+    s1 = SOL_MAX(w->sel_anchor, w->sel_active);
+    if (s0 < s1) {
+        sol__ui_input_delete_range(w, s0, s1);
+    }
+    if (w->input_len + ins_len >= w->input_cap) {
+        return;
+    }
+    SOL_MEMMOVE(w->input_buf + w->cursor_byte + ins_len, w->input_buf + w->cursor_byte,
+                w->input_len - w->cursor_byte + 1u);
+    SOL_MEMCPY(w->input_buf + w->cursor_byte, ins, ins_len);
+    w->input_len += ins_len;
+    w->cursor_byte += ins_len;
+    w->sel_anchor = w->cursor_byte;
+    w->sel_active = w->cursor_byte;
+    w->changed = true;
+}
+
+SOL_PRIVATE void sol__ui_update_slider_from_x(sol_widget_t *w, int32_t mx) {
+    sol_rect_t r = w->node.rect;
+    int32_t pad = 8;
+    int32_t track_x = r.x + pad;
+    int32_t track_w = SOL_MAX(1, r.w - pad * 2);
+    int32_t rel = mx - track_x;
+    int64_t span = (int64_t)w->max_val - (int64_t)w->min_val;
+    int32_t new_val;
+
+    if (rel < 0) {
+        rel = 0;
+    } else if (rel > track_w) {
+        rel = track_w;
+    }
+    new_val = (int32_t)((int64_t)w->min_val + (span * (int64_t)rel + track_w / 2) / track_w);
+    if (new_val != w->value) {
+        w->value = new_val;
+        w->changed = true;
+    }
+}
+
+SOL_PRIVATE void sol__ui_step_anims(sol_widget_t *w, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    if (w->kind == SOL_WIDGET_TOGGLE || w->kind == SOL_WIDGET_CHECKBOX ||
+        w->kind == SOL_WIDGET_RADIO) {
+        uint8_t target = w->checked ? 255u : 0u;
+        if (w->anim_t < target) {
+            w->anim_t = (w->anim_t + 36u > 255u) ? 255u : (uint8_t)(w->anim_t + 36u);
+        } else if (w->anim_t > target) {
+            w->anim_t = (w->anim_t < 36u) ? 0u : (uint8_t)(w->anim_t - 36u);
+        }
+    }
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_step_anims((sol_widget_t *)ch, depth + 1);
+    }
+}
+
+/* ============================================================================
+ * UI Event Dispatch & Step
+ * ============================================================================ */
+
+SOL_PRIVATE bool sol__ui_inside_menu(sol_widget_t *w) {
+    sol_node_t *cur = (w != NULL) ? &w->node : NULL;
+    while (cur != NULL) {
+        if (((sol_widget_t *)cur)->kind == SOL_WIDGET_MENU) {
+            return true;
+        }
+        cur = cur->parent;
+    }
+    return false;
+}
+
+SOL_PRIVATE void sol__ui_dismiss_menus(sol_widget_t *w, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    if (w->kind == SOL_WIDGET_MENU) {
+        w->node.style.hidden = true;
+    }
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_dismiss_menus((sol_widget_t *)ch, depth + 1);
+    }
+}
+
+SOL_PRIVATE void sol__ui_update_snap(sol_ui_ctx_t *ctx, sol_rect_t bounds, int32_t mx, int32_t my) {
+    if (mx <= bounds.x + 14) {
+        ctx->snap_zone = 1;
+        ctx->snap_preview_rect =
+            SOL_RECT(bounds.x + 4, bounds.y + 4, bounds.w / 2 - 6, bounds.h - 8);
+    } else if (mx >= bounds.x + bounds.w - 14) {
+        int32_t hw = bounds.w / 2;
+        ctx->snap_zone = 2;
+        ctx->snap_preview_rect =
+            SOL_RECT(bounds.x + hw + 2, bounds.y + 4, bounds.w - hw - 6, bounds.h - 8);
+    } else if (my <= bounds.y + 14) {
+        ctx->snap_zone = 3;
+        ctx->snap_preview_rect = SOL_RECT(bounds.x + 4, bounds.y + 4, bounds.w - 8, bounds.h - 8);
+    } else {
+        ctx->snap_zone = 0;
+    }
+}
+
+SOL_PRIVATE bool sol__ui_is_word_byte(uint8_t b) {
+    return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_' ||
+           b >= 0x80u;
+}
+
+SOL_PRIVATE void sol__ui_select_word(sol_widget_t *inp, size_t pos) {
+    size_t a = pos;
+    size_t b = pos;
+    if (inp->input_buf == NULL || inp->input_len == 0u) {
+        return;
+    }
+    if (a > inp->input_len) {
+        a = inp->input_len;
+        b = inp->input_len;
+    }
+    while (a > 0u && sol__ui_is_word_byte((uint8_t)inp->input_buf[a - 1u])) {
+        a--;
+    }
+    while (b < inp->input_len && sol__ui_is_word_byte((uint8_t)inp->input_buf[b])) {
+        b++;
+    }
+    inp->sel_anchor = a;
+    inp->sel_active = b;
+    inp->cursor_byte = b;
+}
+
+SOL_PRIVATE void sol__ui_uncheck_radio_group(sol_widget_t *w, sol_widget_t *target, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    if (w->kind == SOL_WIDGET_RADIO && w != target) {
+        bool same_group = (target->group_id != 0)
+                              ? (w->group_id == target->group_id)
+                              : (w->node.parent == target->node.parent && w->group_id == 0);
+        if (same_group) {
+            w->checked = false;
+        }
+    }
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_uncheck_radio_group((sol_widget_t *)ch, target, depth + 1);
+    }
+}
+
+SOL_PRIVATE void sol__ui_select_radio(sol_widget_t *root, sol_widget_t *target) {
+    sol__ui_uncheck_radio_group(root, target, 0);
+    target->checked = true;
+    target->clicked = true;
+    target->changed = true;
+}
+
+SOL_PRIVATE void sol__ui_center_modals(sol_widget_t *w, sol_rect_t bounds, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || w->node.style.hidden || depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    if (w->kind == SOL_WIDGET_MODAL && !w->closed) {
+        int32_t px = (w->node.parent != NULL && w->node.parent->rect.w > 0) ? w->node.parent->rect.x
+                                                                            : bounds.x;
+        int32_t py = (w->node.parent != NULL && w->node.parent->rect.h > 0) ? w->node.parent->rect.y
+                                                                            : bounds.y;
+        int32_t mw = w->node.style.width.val;
+        int32_t mh = w->node.style.height.val;
+        w->node.style.float_x = (bounds.x + (bounds.w - mw) / 2) - px;
+        w->node.style.float_y = (bounds.y + (bounds.h - mh) / 2) - py;
+    }
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_center_modals((sol_widget_t *)ch, bounds, depth + 1);
+    }
+}
+
+SOL_PRIVATE sol_widget_t *sol__ui_find_top_modal(sol_widget_t *w, int depth) {
+    sol_node_t *ch;
+    sol_widget_t *found = NULL;
+    if (w == NULL || w->node.style.hidden || depth >= SOL__UI_MAX_DEPTH) {
+        return NULL;
+    }
+    if (w->kind == SOL_WIDGET_MODAL && !w->closed) {
+        found = w;
+    }
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol_widget_t *sub = sol__ui_find_top_modal((sol_widget_t *)ch, depth + 1);
+        if (sub != NULL) {
+            found = sub;
+        }
+    }
+    return found;
+}
+
+SOL_PRIVATE bool sol__ui_is_focusable(const sol_widget_t *w) {
+    if (w->disabled || w->node.style.hidden) {
+        return false;
+    }
+    return w->kind == SOL_WIDGET_BUTTON || w->kind == SOL_WIDGET_CHECKBOX ||
+           w->kind == SOL_WIDGET_TOGGLE || w->kind == SOL_WIDGET_RADIO ||
+           w->kind == SOL_WIDGET_SLIDER || w->kind == SOL_WIDGET_TEXT_INPUT ||
+           w->kind == SOL_WIDGET_TABS || w->kind == SOL_WIDGET_WORKSPACES;
+}
+
+SOL_PRIVATE void sol__ui_collect_focusable(sol_widget_t *w, sol_widget_t **list, int32_t *count,
+                                           int32_t max_cnt, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || w->node.style.hidden ||
+        ((w->kind == SOL_WIDGET_WINDOW || w->kind == SOL_WIDGET_MODAL) && w->closed) ||
+        depth >= SOL__UI_MAX_DEPTH || *count >= max_cnt) {
+        return;
+    }
+    if (sol__ui_is_focusable(w)) {
+        list[(*count)++] = w;
+    }
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_collect_focusable((sol_widget_t *)ch, list, count, max_cnt, depth + 1);
+    }
+}
+
+SOL_PRIVATE sol_widget_t *sol__ui_step_focus(sol_widget_t *scope, const sol_widget_t *cur,
+                                             bool reverse) {
+    sol_widget_t *list[128];
+    int32_t count = 0;
+    int32_t i;
+    int32_t cur_idx = -1;
+
+    sol__ui_collect_focusable(scope, list, &count, 128, 0);
+    if (count == 0) {
+        return NULL;
+    }
+    for (i = 0; i < count; ++i) {
+        if (list[i] == cur) {
+            cur_idx = i;
+            break;
+        }
+    }
+    if (cur_idx < 0) {
+        return reverse ? list[count - 1] : list[0];
+    }
+    if (reverse) {
+        return list[(cur_idx + count - 1) % count];
+    }
+    return list[(cur_idx + 1) % count];
+}
+
+void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
+                 const sol_input_t *input) {
+    sol_widget_t *top_modal;
+    sol_widget_t *hit;
+    bool l_down;
+    bool l_pressed;
+    bool l_released;
+
+    if (ctx == NULL || root == NULL) {
+        return;
+    }
+
+    ctx->root_bounds = bounds;
+    sol__ui_prepare_tree(ctx, root, 0);
+    sol__ui_center_modals(root, bounds, 0);
+    sol_layout_compute(&root->node, bounds);
+    sol__ui_apply_scrolls(root, 0);
+
+    if (input == NULL) {
+        return;
+    }
+    ctx->now_ms = input->now_ms;
+
+    l_down = (input->mouse_down & SOL_BTN_LEFT) != 0u;
+    l_pressed = (input->mouse_pressed & SOL_BTN_LEFT) != 0u;
+    l_released = (input->mouse_released & SOL_BTN_LEFT) != 0u;
+
+    top_modal = sol__ui_find_top_modal(root, 0);
+    hit = sol__ui_hit_rec((top_modal != NULL) ? top_modal : root, input->mouse_x, input->mouse_y,
+                          bounds, 0);
+    ctx->hot = hit;
+    if (hit != ctx->prev_hot) {
+        ctx->prev_hot = hit;
+        ctx->hover_since_ms = input->now_ms;
+    }
+    if (hit != NULL && !hit->disabled) {
+        hit->hovered = true;
+    }
+
+    if (input->wheel_y != 0 && hit != NULL) {
+        sol_widget_t *sc = sol__ui_find_scroll_ancestor(hit);
+        if (sc != NULL) {
+            int32_t old_s = sc->scroll_y;
+            sc->scroll_y -= input->wheel_y * 28;
+            sol__ui_apply_scrolls(sc, 0);
+            if (sc->scroll_y != old_s) {
+                sc->changed = true;
+            }
+        }
+    }
+
+    if (l_pressed) {
+        int32_t dx = input->mouse_x - ctx->last_click_x;
+        int32_t dy = input->mouse_y - ctx->last_click_y;
+        if (dx < 0) {
+            dx = -dx;
+        }
+        if (dy < 0) {
+            dy = -dy;
+        }
+        if (input->now_ms > 0u && ctx->last_click_ms > 0u &&
+            (input->now_ms - ctx->last_click_ms) <= 420u && dx <= 6 && dy <= 6) {
+            ctx->click_streak = (ctx->click_streak < 3u) ? (uint8_t)(ctx->click_streak + 1u) : 1u;
+        } else {
+            ctx->click_streak = 1u;
+        }
+        ctx->last_click_ms = input->now_ms;
+        ctx->last_click_x = input->mouse_x;
+        ctx->last_click_y = input->mouse_y;
+
+        if (top_modal != NULL && hit == NULL) {
+            if (top_modal->close_on_backdrop) {
+                top_modal->closed = true;
+                top_modal->clicked = true;
+            }
+            ctx->active = NULL;
+            ctx->focused = NULL;
+        } else {
+            if (!sol__ui_inside_menu(hit)) {
+                sol__ui_dismiss_menus(root, 0);
+            }
+            ctx->active = (hit != NULL && !hit->disabled) ? hit : NULL;
+            ctx->focused = ctx->active;
+
+            if (ctx->active != NULL) {
+                sol_widget_t *act = ctx->active;
+                act->focused = true;
+                if (act->kind == SOL_WIDGET_SLIDER) {
+                    sol__ui_update_slider_from_x(act, input->mouse_x);
+                } else if (act->kind == SOL_WIDGET_TEXT_INPUT && act->input_buf != NULL) {
+                    sol_font_t *f = sol__ui_font(ctx, act);
+                    if (f != NULL) {
+                        sol_text_style_t tst = sol_text_style_default(ctx->theme.text);
+                        tst.px_height = sol__ui_font_px(ctx, act);
+                        size_t idx = sol_text_hit_test(f, act->input_buf, act->input_len, &tst,
+                                                       act->node.rect.w - 16, SOL_WRAP_NONE,
+                                                       input->mouse_x - (act->node.rect.x + 8),
+                                                       input->mouse_y - (act->node.rect.y + 6));
+                        if (ctx->click_streak == 2u) {
+                            sol__ui_select_word(act, idx);
+                        } else if (ctx->click_streak >= 3u) {
+                            act->sel_anchor = 0u;
+                            act->sel_active = act->input_len;
+                            act->cursor_byte = act->input_len;
+                        } else {
+                            act->cursor_byte = idx;
+                            act->sel_anchor = idx;
+                            act->sel_active = idx;
+                        }
+                    }
+                } else if (act->kind == SOL_WIDGET_WORKSPACES) {
+                    int32_t cnt = (act->ws_count > 0) ? act->ws_count : 1;
+                    int32_t pill = (input->mouse_x - (act->node.rect.x + 4)) / 24;
+                    if (pill >= 0 && pill < cnt && pill != act->active_ws) {
+                        act->active_ws = pill;
+                        act->occupied_mask |= 1u << (uint32_t)pill;
+                        act->changed = true;
+                        act->clicked = true;
+                    }
+                } else if (act->kind == SOL_WIDGET_TABS) {
+                    int32_t cnt = (act->tab_count > 0) ? act->tab_count : 1;
+                    int32_t tab_w = SOL_MAX(1, act->node.rect.w / cnt);
+                    int32_t tidx = (input->mouse_x - act->node.rect.x) / tab_w;
+                    if (tidx >= 0 && tidx < cnt && tidx != act->active_tab) {
+                        act->active_tab = tidx;
+                        act->changed = true;
+                        act->clicked = true;
+                    }
+                } else if (act->kind == SOL_WIDGET_WINDOW || act->kind == SOL_WIDGET_MODAL) {
+                    sol_rect_t r = act->node.rect;
+                    sol_rect_t close_r = SOL_RECT(r.x + r.w - 28, r.y + 6, 20, 20);
+                    bool on_right = (act->kind == SOL_WIDGET_WINDOW) && act->resizable &&
+                                    (input->mouse_x >= r.x + r.w - 8);
+                    bool on_bot = (act->kind == SOL_WIDGET_WINDOW) && act->resizable &&
+                                  (input->mouse_y >= r.y + r.h - 8);
+
+                    if (sol_rect_contains_point(close_r, input->mouse_x, input->mouse_y)) {
+                        act->closed = true;
+                        act->clicked = true;
+                    } else if (on_right || on_bot) {
+                        act->resizing = true;
+                        act->resize_mask = (uint8_t)((on_right ? 1u : 0u) | (on_bot ? 2u : 0u));
+                        act->drag_off_x = input->mouse_x - r.w;
+                        act->drag_off_y = input->mouse_y - r.h;
+                    } else if (act->kind == SOL_WIDGET_WINDOW && input->mouse_y >= r.y &&
+                               input->mouse_y <= r.y + SOL__UI_TITLE_H) {
+                        act->dragging = true;
+                        act->drag_off_x = input->mouse_x - r.x;
+                        act->drag_off_y = input->mouse_y - r.y;
+                    }
+                }
+            }
+        }
+    }
+
+    if (l_down && ctx->active != NULL && !ctx->active->disabled) {
+        sol_widget_t *act = ctx->active;
+        act->pressed = true;
+        if (act->kind == SOL_WIDGET_SLIDER) {
+            sol__ui_update_slider_from_x(act, input->mouse_x);
+        } else if (act->kind == SOL_WIDGET_TEXT_INPUT && act->input_buf != NULL &&
+                   ctx->click_streak == 1u) {
+            sol_font_t *f = sol__ui_font(ctx, act);
+            if (f != NULL) {
+                sol_text_style_t tst = sol_text_style_default(ctx->theme.text);
+                tst.px_height = sol__ui_font_px(ctx, act);
+                size_t idx = sol_text_hit_test(f, act->input_buf, act->input_len, &tst,
+                                               act->node.rect.w - 16, SOL_WRAP_NONE,
+                                               input->mouse_x - (act->node.rect.x + 8),
+                                               input->mouse_y - (act->node.rect.y + 6));
+                act->cursor_byte = idx;
+                act->sel_active = idx;
+            }
+        } else if (act->kind == SOL_WIDGET_WINDOW && act->resizing) {
+            if ((act->resize_mask & 1u) != 0u) {
+                int32_t nw = input->mouse_x - act->drag_off_x;
+                act->node.style.width = SOL_PX((nw < 120) ? 120 : nw);
+            }
+            if ((act->resize_mask & 2u) != 0u) {
+                int32_t nh = input->mouse_y - act->drag_off_y;
+                act->node.style.height = SOL_PX((nh < 80) ? 80 : nh);
+            }
+            sol_layout_compute(&root->node, bounds);
+            sol__ui_apply_scrolls(root, 0);
+        } else if (act->kind == SOL_WIDGET_WINDOW && act->dragging) {
+            int32_t px = (act->node.parent != NULL) ? act->node.parent->rect.x : bounds.x;
+            int32_t py = (act->node.parent != NULL) ? act->node.parent->rect.y : bounds.y;
+            act->node.style.float_x = (input->mouse_x - act->drag_off_x) - px;
+            act->node.style.float_y = (input->mouse_y - act->drag_off_y) - py;
+            sol__ui_update_snap(ctx, bounds, input->mouse_x, input->mouse_y);
+            sol_layout_compute(&root->node, bounds);
+            sol__ui_apply_scrolls(root, 0);
+        }
+    }
+
+    if (l_released && ctx->active != NULL) {
+        sol_widget_t *act = ctx->active;
+        if (act->kind == SOL_WIDGET_WINDOW) {
+            if (act->dragging && ctx->snap_zone != 0) {
+                int32_t px = (act->node.parent != NULL) ? act->node.parent->rect.x : bounds.x;
+                int32_t py = (act->node.parent != NULL) ? act->node.parent->rect.y : bounds.y;
+                act->node.style.float_x = ctx->snap_preview_rect.x - px;
+                act->node.style.float_y = ctx->snap_preview_rect.y - py;
+                act->node.style.width = SOL_PX(ctx->snap_preview_rect.w);
+                act->node.style.height = SOL_PX(ctx->snap_preview_rect.h);
+                sol_layout_compute(&root->node, bounds);
+                sol__ui_apply_scrolls(root, 0);
+            }
+            act->dragging = false;
+            act->resizing = false;
+            ctx->snap_zone = 0;
+        }
+        if (hit == act && !act->disabled) {
+            if (act->kind == SOL_WIDGET_BUTTON || act->kind == SOL_WIDGET_TRAY_ICON) {
+                act->clicked = true;
+            } else if (act->kind == SOL_WIDGET_CHECKBOX || act->kind == SOL_WIDGET_TOGGLE) {
+                act->checked = !act->checked;
+                act->clicked = true;
+                act->changed = true;
+            } else if (act->kind == SOL_WIDGET_RADIO) {
+                sol__ui_select_radio(root, act);
+            }
+        }
+        ctx->active = NULL;
+    }
+
+    /* Keyboard shortcuts: Escape closes modal, Tab moves focus */
+    if (top_modal != NULL && input->key_pressed == SOL_KEY_ESCAPE) {
+        top_modal->closed = true;
+        top_modal->clicked = true;
+        ctx->focused = NULL;
+        ctx->active = NULL;
+    } else if (input->key_pressed == SOL_KEY_TAB) {
+        bool rev = (input->key_mods & SOL_MOD_SHIFT) != 0u;
+        sol_widget_t *nxt =
+            sol__ui_step_focus((top_modal != NULL) ? top_modal : root, ctx->focused, rev);
+        if (ctx->focused != NULL) {
+            ctx->focused->focused = false;
+        }
+        ctx->focused = nxt;
+        if (nxt != NULL) {
+            nxt->focused = true;
+        }
+    } else if (ctx->focused != NULL && ctx->focused->kind == SOL_WIDGET_TEXT_INPUT &&
+               !ctx->focused->disabled && ctx->focused->input_buf != NULL) {
+        sol_widget_t *inp = ctx->focused;
+        size_t s0 = SOL_MIN(inp->sel_anchor, inp->sel_active);
+        size_t s1 = SOL_MAX(inp->sel_anchor, inp->sel_active);
+        bool shift = (input->key_mods & SOL_MOD_SHIFT) != 0u;
+        bool ctrl = (input->key_mods & SOL_MOD_CTRL) != 0u;
+
+        if (ctrl && input->key_pressed == SOL_KEY_A) {
+            inp->sel_anchor = 0u;
+            inp->sel_active = inp->input_len;
+            inp->cursor_byte = inp->input_len;
+        } else if (ctrl && input->key_pressed == SOL_KEY_C) {
+            if (s0 < s1 && ctx->clipboard_set != NULL) {
+                ctx->clipboard_set(ctx->clipboard_user, inp->input_buf + s0, s1 - s0);
+            }
+        } else if (ctrl && input->key_pressed == SOL_KEY_X) {
+            if (s0 < s1) {
+                if (ctx->clipboard_set != NULL) {
+                    ctx->clipboard_set(ctx->clipboard_user, inp->input_buf + s0, s1 - s0);
+                }
+                sol__ui_input_delete_range(inp, s0, s1);
+            }
+        } else if (ctrl && input->key_pressed == SOL_KEY_V) {
+            if (ctx->clipboard_get != NULL) {
+                char clip_tmp[256];
+                size_t got = ctx->clipboard_get(ctx->clipboard_user, clip_tmp, sizeof(clip_tmp));
+                size_t clean_len = 0u;
+                while (clean_len < got && clip_tmp[clean_len] != '\r' &&
+                       clip_tmp[clean_len] != '\n' && clip_tmp[clean_len] != '\0') {
+                    clean_len++;
+                }
+                if (clean_len > 0u) {
+                    sol__ui_input_insert(inp, clip_tmp, clean_len);
+                }
+            }
+        } else if (input->key_pressed == SOL_KEY_LEFT) {
+            inp->cursor_byte = sol__ui_utf8_prev(inp->input_buf, inp->cursor_byte);
+            if (shift) {
+                inp->sel_active = inp->cursor_byte;
+            } else {
+                inp->sel_anchor = inp->cursor_byte;
+                inp->sel_active = inp->cursor_byte;
+            }
+        } else if (input->key_pressed == SOL_KEY_RIGHT) {
+            inp->cursor_byte = sol__ui_utf8_next(inp->input_buf, inp->input_len, inp->cursor_byte);
+            if (shift) {
+                inp->sel_active = inp->cursor_byte;
+            } else {
+                inp->sel_anchor = inp->cursor_byte;
+                inp->sel_active = inp->cursor_byte;
+            }
+        } else if (input->key_pressed == SOL_KEY_HOME) {
+            inp->cursor_byte = 0u;
+            if (!shift) {
+                inp->sel_anchor = 0u;
+            }
+            inp->sel_active = 0u;
+        } else if (input->key_pressed == SOL_KEY_END) {
+            inp->cursor_byte = inp->input_len;
+            if (!shift) {
+                inp->sel_anchor = inp->input_len;
+            }
+            inp->sel_active = inp->input_len;
+        } else if (input->key_pressed == SOL_KEY_BACKSPACE) {
+            if (s0 < s1) {
+                sol__ui_input_delete_range(inp, s0, s1);
+            } else if (inp->cursor_byte > 0u) {
+                size_t prev = sol__ui_utf8_prev(inp->input_buf, inp->cursor_byte);
+                sol__ui_input_delete_range(inp, prev, inp->cursor_byte);
+            }
+        } else if (input->key_pressed == SOL_KEY_DELETE) {
+            if (s0 < s1) {
+                sol__ui_input_delete_range(inp, s0, s1);
+            } else if (inp->cursor_byte < inp->input_len) {
+                size_t nxt = sol__ui_utf8_next(inp->input_buf, inp->input_len, inp->cursor_byte);
+                sol__ui_input_delete_range(inp, inp->cursor_byte, nxt);
+            }
+        } else if (input->key_pressed == SOL_KEY_ENTER) {
+            inp->submitted = true;
+        }
+
+        if (!ctrl && input->text_len > 0u && input->text_len <= sizeof(input->text_utf8)) {
+            sol__ui_input_insert(inp, input->text_utf8, (size_t)input->text_len);
+        }
+    } else if (ctx->focused != NULL && !ctx->focused->disabled) {
+        sol_widget_t *fw = ctx->focused;
+        bool activate = (input->key_pressed == SOL_KEY_ENTER) ||
+                        (input->text_len == 1u && input->text_utf8[0] == ' ');
+        if (activate) {
+            if (fw->kind == SOL_WIDGET_BUTTON) {
+                fw->clicked = true;
+            } else if (fw->kind == SOL_WIDGET_CHECKBOX || fw->kind == SOL_WIDGET_TOGGLE) {
+                fw->checked = !fw->checked;
+                fw->clicked = true;
+                fw->changed = true;
+            } else if (fw->kind == SOL_WIDGET_RADIO) {
+                sol__ui_select_radio(root, fw);
+            }
+        } else if (fw->kind == SOL_WIDGET_SLIDER &&
+                   (input->key_pressed == SOL_KEY_LEFT || input->key_pressed == SOL_KEY_RIGHT)) {
+            int32_t step = SOL_MAX(1, (fw->max_val - fw->min_val) / 20);
+            int32_t nv = fw->value + ((input->key_pressed == SOL_KEY_RIGHT) ? step : -step);
+            if (nv < fw->min_val) {
+                nv = fw->min_val;
+            } else if (nv > fw->max_val) {
+                nv = fw->max_val;
+            }
+            if (nv != fw->value) {
+                fw->value = nv;
+                fw->changed = true;
+            }
+        }
+    }
+
+    sol__ui_step_anims(root, 0);
+    ctx->prev_mouse_x = input->mouse_x;
+    ctx->prev_mouse_y = input->mouse_y;
+}
+
+/* ============================================================================
+ * Tree Renderer (With Clip Stack + Deferred Floating Windows)
+ * ============================================================================ */
+
+SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_widget_t *w,
+                                          sol_surface_t *surf) {
+    sol_rect_t r = w->node.rect;
+    sol_font_t *f = sol__ui_font(ctx, w);
+    int32_t rad = sol__ui_radius(ctx, w);
+    int32_t px = sol__ui_font_px(ctx, w);
+    const sol_theme_t *th = &ctx->theme;
+
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+
+    switch (w->kind) {
+    case SOL_WIDGET_BOX:
+    case SOL_WIDGET_SCROLL:
+    case SOL_WIDGET_MENU:
+    case SOL_WIDGET_DOCK: {
+        sol_color_t bg = (w->bg_color != 0u) ? w->bg_color : th->panel_bg;
+        sol_color_t brd = (w->border_color != 0u) ? w->border_color : th->panel_border;
+        if (w->has_shadow) {
+            sol_draw_box_shadow(surf, r, rad, 0, 8, 18, 0, th->shadow);
+        }
+        if (w->blur_radius > 0) {
+            sol_blur_rounded_rect(surf, r, rad, w->blur_radius);
+            if (w->bg_color == 0u && SOL_COLOR_A(bg) > 180u) {
+                bg = sol_color_with_alpha(bg, 175u);
+            }
+        }
+        if (SOL_COLOR_A(bg) > 0u) {
+            sol_fill_rounded_rect_aa(surf, r, rad, bg);
+        }
+        if (w->border_px > 0 && SOL_COLOR_A(brd) > 0u) {
+            sol_draw_rounded_rect_aa(surf, r, rad, w->border_px, brd);
+        }
+        if (w->kind == SOL_WIDGET_SCROLL && w->content_h > w->node.content_rect.h &&
+            w->node.content_rect.h > 8) {
+            sol_rect_t cr = w->node.content_rect;
+            int32_t sb_x = r.x + r.w - 8;
+            int32_t max_s = w->content_h - cr.h;
+            int32_t thumb_h = SOL_MAX(20, (int32_t)(((int64_t)cr.h * cr.h) / w->content_h));
+            int32_t thumb_y =
+                cr.y + (int32_t)(((int64_t)(cr.h - thumb_h) * w->scroll_y) / SOL_MAX(1, max_s));
+            sol_fill_rounded_rect_aa(surf, SOL_RECT(sb_x, cr.y, 4, cr.h), 2,
+                                     SOL_ARGB(50, 255, 255, 255));
+            sol_fill_rounded_rect_aa(surf, SOL_RECT(sb_x, thumb_y, 4, thumb_h), 2, th->accent);
+        }
+        break;
+    }
+
+    case SOL_WIDGET_WINDOW:
+    case SOL_WIDGET_MODAL: {
+        sol_color_t bg = (w->bg_color != 0u) ? w->bg_color : th->panel_bg;
+        sol_color_t brd = (w->border_color != 0u) ? w->border_color : th->panel_border;
+        sol_rect_t title_r = SOL_RECT(r.x, r.y, r.w, SOL_MIN(SOL__UI_TITLE_H, r.h));
+        sol_rect_t close_r = SOL_RECT(r.x + r.w - 26, r.y + 7, 18, 18);
+
+        if (w->has_shadow) {
+            sol_draw_box_shadow(surf, r, rad, 0, 10, 22, 0, th->shadow);
+        }
+        if (w->blur_radius > 0) {
+            sol_blur_rounded_rect(surf, r, rad, w->blur_radius);
+        }
+        sol_fill_rounded_rect_aa(surf, r, rad, bg);
+        sol_fill_rounded_rect_ex_aa(surf, title_r, SOL_CORNERS(rad, rad, 0, 0),
+                                    SOL_ARGB(60, 255, 255, 255));
+        sol_draw_hline(surf, r.x + 1, r.y + title_r.h, r.w - 2, SOL_ARGB(45, 255, 255, 255));
+        sol_draw_rounded_rect_aa(surf, r, rad, 1, w->focused ? th->accent : brd);
+
+        /* Close button */
+        sol_fill_circle_aa(surf, close_r.x + 9, close_r.y + 9, 7, SOL_RGB(230, 80, 95));
+        sol_draw_line_aa(surf, close_r.x + 6, close_r.y + 6, close_r.x + 12, close_r.y + 12,
+                         SOL_COLOR_WHITE);
+        sol_draw_line_aa(surf, close_r.x + 12, close_r.y + 6, close_r.x + 6, close_r.y + 12,
+                         SOL_COLOR_WHITE);
+
+        if (f != NULL && w->text != NULL) {
+            sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
+            st.px_height = px;
+            st.flags = SOL_TEXT_BOLD | SOL_TEXT_ELLIPSIS;
+            sol_text_draw_box(surf, f, SOL_RECT(r.x + 12, r.y + 2, r.w - 46, title_r.h - 4),
+                              w->text, (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE,
+                              SOL_WRAP_NONE);
+        }
+        if (w->resizable) {
+            sol_color_t grip = SOL_ARGB(140, 255, 255, 255);
+            sol_draw_line_aa(surf, r.x + r.w - 11, r.y + r.h - 4, r.x + r.w - 4, r.y + r.h - 11,
+                             grip);
+            sol_draw_line_aa(surf, r.x + r.w - 7, r.y + r.h - 4, r.x + r.w - 4, r.y + r.h - 7,
+                             grip);
+        }
+        break;
+    }
+
+    case SOL_WIDGET_LABEL:
+        if (f != NULL && w->text != NULL) {
+            sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
+            st.px_height = px;
+            st.flags = w->text_flags;
+            sol_text_draw_box(surf, f, r, w->text, (size_t)-1, &st, w->text_align, SOL_VALIGN_TOP,
+                              w->text_wrap);
+        }
+        break;
+
+    case SOL_WIDGET_BUTTON: {
+        sol_color_t bg;
+        if (w->bg_color != 0u) {
+            bg = w->bg_color;
+        } else if (w->primary) {
+            bg = w->pressed ? th->accent_press : (w->hovered ? th->accent_hover : th->accent);
+        } else {
+            bg = w->pressed ? th->widget_press : (w->hovered ? th->widget_hover : th->widget_bg);
+        }
+        if (w->disabled) {
+            bg = sol_color_with_alpha(bg, 110u);
+        }
+        sol_fill_rounded_rect_aa(surf, r, rad, bg);
+        sol_draw_rounded_rect_aa(surf, r, rad, 1,
+                                 w->focused ? th->accent : SOL_ARGB(60, 255, 255, 255));
+        if (f != NULL && w->text != NULL) {
+            sol_text_style_t st = sol_text_style_default(
+                w->text_color ? w->text_color : (w->primary ? SOL_COLOR_WHITE : th->text));
+            st.px_height = px;
+            st.flags = w->text_flags | SOL_TEXT_ELLIPSIS;
+            sol_text_draw_box(surf, f, SOL_RECT(r.x + 8, r.y + 2, r.w - 16, r.h - 4), w->text,
+                              (size_t)-1, &st, w->text_align, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+        }
+        break;
+    }
+
+    case SOL_WIDGET_CHECKBOX: {
+        sol_rect_t box = SOL_RECT(r.x, r.y + (r.h - 20) / 2, 20, 20);
+        sol_color_t fill = sol_color_lerp(th->input_bg, th->accent, w->anim_t);
+        sol_fill_rounded_rect_aa(surf, box, 5, fill);
+        sol_draw_rounded_rect_aa(surf, box, 5, 1, w->hovered ? th->accent_hover : th->panel_border);
+        if (w->anim_t > 64u) {
+            sol_color_t ck = sol_color_with_alpha(SOL_COLOR_WHITE, w->anim_t);
+            sol_draw_line_thick_aa(surf, box.x + 4, box.y + 10, box.x + 8, box.y + 14, 2,
+                                   SOL_CAP_ROUND, ck);
+            sol_draw_line_thick_aa(surf, box.x + 8, box.y + 14, box.x + 15, box.y + 6, 2,
+                                   SOL_CAP_ROUND, ck);
+        }
+        if (f != NULL && w->text != NULL) {
+            sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
+            st.px_height = px;
+            sol_text_draw_box(surf, f, SOL_RECT(r.x + 28, r.y, r.w - 28, r.h), w->text, (size_t)-1,
+                              &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+        }
+        break;
+    }
+
+    case SOL_WIDGET_TOGGLE: {
+        sol_rect_t track = SOL_RECT(r.x, r.y + (r.h - 22) / 2, 40, 22);
+        sol_color_t fill = sol_color_lerp(th->widget_bg, th->accent, w->anim_t);
+        int32_t knob_x = track.x + 11 + ((int32_t)w->anim_t * 18) / 255;
+        sol_fill_rounded_rect_aa(surf, track, 11, fill);
+        sol_draw_rounded_rect_aa(surf, track, 11, 1,
+                                 w->hovered ? th->accent_hover : SOL_ARGB(60, 255, 255, 255));
+        sol_fill_circle_aa(surf, knob_x, track.y + 11, 8, SOL_COLOR_WHITE);
+        if (f != NULL && w->text != NULL) {
+            sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
+            st.px_height = px;
+            sol_text_draw_box(surf, f, SOL_RECT(r.x + 48, r.y, r.w - 48, r.h), w->text, (size_t)-1,
+                              &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+        }
+        break;
+    }
+
+    case SOL_WIDGET_SLIDER: {
+        int32_t pad = 8;
+        int32_t tw = SOL_MAX(1, r.w - pad * 2);
+        int64_t span = (int64_t)w->max_val - (int64_t)w->min_val;
+        int32_t fill_w = (span > 0) ? (int32_t)(((int64_t)(w->value - w->min_val) * tw) / span) : 0;
+        int32_t cy = r.y + r.h / 2;
+        sol_fill_rounded_rect_aa(surf, SOL_RECT(r.x + pad, cy - 3, tw, 6), 3, th->widget_bg);
+        if (fill_w > 0) {
+            sol_fill_rounded_rect_aa(surf, SOL_RECT(r.x + pad, cy - 3, fill_w, 6), 3, th->accent);
+        }
+        sol_fill_circle_aa(surf, r.x + pad + fill_w, cy, w->pressed ? 9 : 8,
+                           w->hovered || w->pressed ? th->accent_hover : SOL_COLOR_WHITE);
+        break;
+    }
+
+    case SOL_WIDGET_PROGRESS: {
+        int64_t span = (int64_t)w->max_val - (int64_t)w->min_val;
+        int32_t fill_w =
+            (span > 0) ? (int32_t)(((int64_t)(w->value - w->min_val) * r.w) / span) : 0;
+        int32_t p_rad = SOL_MIN(rad, r.h / 2);
+        sol_fill_rounded_rect_aa(surf, r, p_rad, th->input_bg);
+        if (fill_w > 0) {
+            sol_fill_rounded_rect_aa(surf, SOL_RECT(r.x, r.y, fill_w, r.h), p_rad,
+                                     w->bg_color ? w->bg_color : th->accent);
+        }
+        sol_draw_rounded_rect_aa(surf, r, p_rad, 1, SOL_ARGB(55, 255, 255, 255));
+        break;
+    }
+
+    case SOL_WIDGET_TEXT_INPUT: {
+        sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color ? w->bg_color : th->input_bg);
+        sol_draw_rounded_rect_aa(surf, r, rad, w->focused ? 2 : 1,
+                                 w->focused ? th->accent
+                                            : (w->hovered ? th->accent_hover : th->panel_border));
+        if (f != NULL) {
+            sol_rect_t inner =
+                SOL_RECT(r.x + 8, r.y + 4, SOL_MAX(1, r.w - 16), SOL_MAX(1, r.h - 8));
+            if (w->input_buf != NULL && w->input_len > 0u) {
+                sol_text_style_t st =
+                    sol_text_style_default(w->text_color ? w->text_color : th->text);
+                sol_text_metrics_t m;
+                int32_t ty;
+                st.px_height = px;
+                st.selection_bg = th->selection_bg;
+                st.sel_start = SOL_MIN(w->sel_anchor, w->sel_active);
+                st.sel_end = SOL_MAX(w->sel_anchor, w->sel_active);
+                sol_text_measure(f, w->input_buf, w->input_len, &st, 0, SOL_WRAP_NONE, &m);
+                ty = inner.y + (inner.h - m.height) / 2;
+                sol_text_draw_box(surf, f, SOL_RECT(inner.x, ty, inner.w, inner.h), w->input_buf,
+                                  w->input_len, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
+                if (w->focused && (((ctx->now_ms / 450u) & 1u) == 0u)) {
+                    sol_rect_t cr = sol_text_cursor_rect(f, w->input_buf, w->input_len, &st,
+                                                         inner.w, SOL_WRAP_NONE, w->cursor_byte);
+                    sol_fill_rect(surf, SOL_RECT(inner.x + cr.x, ty + cr.y, 2, cr.h), th->accent);
+                }
+            } else {
+                if (w->placeholder != NULL) {
+                    sol_text_style_t st = sol_text_style_default(th->text_muted);
+                    st.px_height = px;
+                    sol_text_draw_box(surf, f, inner, w->placeholder, (size_t)-1, &st,
+                                      SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+                }
+                if (w->focused && (((ctx->now_ms / 450u) & 1u) == 0u)) {
+                    sol_fill_rect(surf, SOL_RECT(inner.x, inner.y + 2, 2, SOL_MAX(8, inner.h - 4)),
+                                  th->accent);
+                }
+            }
+        }
+        break;
+    }
+
+    case SOL_WIDGET_SEPARATOR:
+        sol_draw_hline(surf, r.x, r.y + r.h / 2, r.w,
+                       w->border_color ? w->border_color : th->panel_border);
+        break;
+
+    case SOL_WIDGET_WORKSPACES: {
+        int32_t cnt = (w->ws_count > 0) ? w->ws_count : 1;
+        int32_t k;
+        sol_fill_rounded_rect_aa(surf, r, 14, w->bg_color ? w->bg_color : th->input_bg);
+        sol_draw_rounded_rect_aa(surf, r, 14, 1, th->panel_border);
+        for (k = 0; k < cnt; ++k) {
+            sol_rect_t pill = SOL_RECT(r.x + 4 + k * 24, r.y + 3, 22, 22);
+            bool active_w = (k == w->active_ws);
+            bool occ = (w->occupied_mask & (1u << (uint32_t)k)) != 0u;
+            if (active_w) {
+                sol_fill_rounded_rect_aa(surf, pill, 10, th->accent);
+            } else if (occ) {
+                sol_fill_circle_aa(surf, pill.x + 11, pill.y + 18, 2, th->text_muted);
+            }
+            if (f != NULL) {
+                char num_s[4];
+                sol_text_style_t st =
+                    sol_text_style_default(active_w ? SOL_COLOR_WHITE : th->text_muted);
+                num_s[0] = (char)('1' + (k % 9));
+                num_s[1] = '\0';
+                st.px_height = 13;
+                sol_text_draw_box(surf, f, pill, num_s, 1u, &st, SOL_ALIGN_CENTER,
+                                  SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+            }
+        }
+        break;
+    }
+
+    case SOL_WIDGET_TRAY_ICON: {
+        sol_color_t bg =
+            w->pressed ? th->widget_press : (w->hovered ? th->widget_hover : SOL_ARGB(0, 0, 0, 0));
+        if (SOL_COLOR_A(bg) > 0u) {
+            sol_fill_rounded_rect_aa(surf, r, 6, bg);
+        }
+        if (w->icon != NULL) {
+            sol_blit_scaled(surf, SOL_RECT(r.x + 4, r.y + 4, r.w - 8, r.h - 8), w->icon,
+                            SOL_RECT(0, 0, w->icon->width, w->icon->height), true,
+                            SOL_BLEND_SRC_OVER);
+        } else {
+            sol_fill_circle_aa(surf, r.x + r.w / 2, r.y + r.h / 2, 6,
+                               w->text_color ? w->text_color : th->text_muted);
+        }
+        if (SOL_COLOR_A(w->badge_color) > 0u) {
+            sol_fill_circle_aa(surf, r.x + r.w - 5, r.y + r.h - 5, 3, w->badge_color);
+        }
+        break;
+    }
+    case SOL_WIDGET_RADIO: {
+        int32_t cx = r.x + 10;
+        int32_t cy = r.y + r.h / 2;
+        sol_color_t brd =
+            w->checked ? th->accent : (w->hovered ? th->accent_hover : th->panel_border);
+        sol_fill_circle_aa(surf, cx, cy, 9, th->input_bg);
+        sol_draw_circle_aa(surf, cx, cy, 9, 2, brd);
+        if (w->anim_t > 24u) {
+            int32_t dot_r = 2 + ((int32_t)w->anim_t * 3) / 255;
+            sol_fill_circle_aa(surf, cx, cy, dot_r, sol_color_with_alpha(th->accent, w->anim_t));
+        }
+        if (f != NULL && w->text != NULL) {
+            sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
+            st.px_height = px;
+            sol_text_draw_box(surf, f, SOL_RECT(r.x + 28, r.y, r.w - 28, r.h), w->text, (size_t)-1,
+                              &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+        }
+        break;
+    }
+
+    case SOL_WIDGET_TABS: {
+        int32_t cnt = (w->tab_count > 0) ? w->tab_count : 1;
+        int32_t tab_w = SOL_MAX(1, (r.w - 4) / cnt);
+        int32_t k;
+        sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color ? w->bg_color : th->input_bg);
+        sol_draw_rounded_rect_aa(surf, r, rad, 1, th->panel_border);
+        for (k = 0; k < cnt; ++k) {
+            sol_rect_t tr = SOL_RECT(r.x + 2 + k * tab_w, r.y + 2, tab_w - 2, r.h - 4);
+            bool act_t = (k == w->active_tab);
+            if (act_t) {
+                sol_fill_rounded_rect_aa(surf, tr, SOL_MAX(2, rad - 2), th->accent);
+            }
+            if (f != NULL && w->tab_labels != NULL && w->tab_labels[k] != NULL) {
+                sol_text_style_t st =
+                    sol_text_style_default(act_t ? SOL_COLOR_WHITE : th->text_muted);
+                st.px_height = px;
+                st.flags = (act_t ? SOL_TEXT_BOLD : 0u) | SOL_TEXT_ELLIPSIS;
+                sol_text_draw_box(surf, f, tr, w->tab_labels[k], (size_t)-1, &st, SOL_ALIGN_CENTER,
+                                  SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+            }
+        }
+        break;
+    }
+    case SOL_WIDGET_CANVAS: {
+        if (SOL_COLOR_A(w->bg_color) > 0u) {
+            sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color);
+        }
+        if (w->on_draw != NULL) {
+            sol_rect_t prev_clip = surf->clip;
+            sol_rect_t inner = (w->node.content_rect.w > 0 && w->node.content_rect.h > 0)
+                                   ? w->node.content_rect
+                                   : r;
+            sol_clip_intersect(surf, inner);
+            if (surf->clip.w > 0 && surf->clip.h > 0) {
+                w->on_draw(w, surf, inner, w->draw_user);
+            }
+            surf->clip = prev_clip;
+        }
+        if (w->border_px > 0 && SOL_COLOR_A(w->border_color) > 0u) {
+            sol_draw_rounded_rect_aa(surf, r, rad, w->border_px, w->border_color);
+        }
+        break;
+    }
+    }
+}
+
+SOL_PRIVATE void sol__ui_render_normal(const sol_ui_ctx_t *ctx, const sol_widget_t *w,
+                                       sol_surface_t *surf, sol_clip_stack_t *clips,
+                                       bool allow_self_floating, int depth) {
+    sol_node_t *ch;
+    bool clipped = false;
+    sol_rect_t vis;
+
+    if (w == NULL || w->node.style.hidden ||
+        ((w->kind == SOL_WIDGET_WINDOW || w->kind == SOL_WIDGET_MODAL) && w->closed) ||
+        depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    if (w->node.style.floating && !allow_self_floating) {
+        return;
+    }
+
+    vis = sol_rect_intersect(w->node.rect, surf->clip);
+    if (depth > 0 && (vis.w <= 0 || vis.h <= 0)) {
+        return;
+    }
+
+    sol__ui_draw_widget_self(ctx, w, surf);
+
+    if (w->kind == SOL_WIDGET_SCROLL || w->kind == SOL_WIDGET_WINDOW ||
+        w->kind == SOL_WIDGET_MODAL) {
+        sol_rect_t c_rect = (w->kind == SOL_WIDGET_SCROLL) ? w->node.content_rect : w->node.rect;
+        if (sol_push_clip(surf, clips, c_rect) == SOL_OK) {
+            clipped = true;
+        }
+    }
+
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_render_normal(ctx, (const sol_widget_t *)ch, surf, clips, false, depth + 1);
+    }
+
+    if (clipped) {
+        sol_pop_clip(surf, clips);
+    }
+}
+
+SOL_PRIVATE void sol__ui_render_floating(const sol_ui_ctx_t *ctx, const sol_widget_t *w,
+                                         sol_surface_t *surf, sol_clip_stack_t *clips, int depth) {
+    sol_node_t *ch;
+    if (w == NULL || w->node.style.hidden ||
+        ((w->kind == SOL_WIDGET_WINDOW || w->kind == SOL_WIDGET_MODAL) && w->closed) ||
+        depth >= SOL__UI_MAX_DEPTH) {
+        return;
+    }
+    if (w->node.style.floating) {
+        if (w->kind == SOL_WIDGET_MODAL) {
+            sol_fill_rect(surf, ctx->root_bounds, SOL_ARGB(145, 8, 10, 18));
+        }
+        sol__ui_render_normal(ctx, w, surf, clips, true, depth);
+    }
+    for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
+        sol__ui_render_floating(ctx, (const sol_widget_t *)ch, surf, clips, depth + 1);
+    }
+}
+
+void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf) {
+    sol_clip_stack_t clips;
+    if (ctx == NULL || root == NULL || surf == NULL || surf->pixels == NULL) {
+        return;
+    }
+    sol_clip_stack_init(&clips);
+    sol__ui_render_normal(ctx, root, surf, &clips, false, 0);
+
+    if (ctx->snap_zone != 0) {
+        sol_fill_rounded_rect_aa(surf, ctx->snap_preview_rect, ctx->theme.radius,
+                                 sol_color_with_alpha(ctx->theme.accent, 65u));
+        sol_draw_rounded_rect_aa(surf, ctx->snap_preview_rect, ctx->theme.radius, 2,
+                                 ctx->theme.accent);
+    }
+
+    sol__ui_render_floating(ctx, root, surf, &clips, 0);
+
+    if (ctx->hot != NULL && ctx->hot->tooltip != NULL &&
+        (ctx->now_ms - ctx->hover_since_ms) >= 450u) {
+        sol_font_t *tf = sol__ui_font(ctx, ctx->hot);
+        if (tf != NULL) {
+            sol_text_style_t st = sol_text_style_default(ctx->theme.text);
+            sol_text_metrics_t m;
+            sol_rect_t tip;
+            st.px_height = 14;
+            sol_text_measure(tf, ctx->hot->tooltip, (size_t)-1, &st, 0, SOL_WRAP_NONE, &m);
+            tip = SOL_RECT(ctx->prev_mouse_x + 12, ctx->prev_mouse_y + 18, m.width + 16,
+                           m.height + 10);
+            if (tip.x + tip.w > surf->width - 4) {
+                tip.x = surf->width - 4 - tip.w;
+            }
+            if (tip.y + tip.h > surf->height - 4) {
+                tip.y = ctx->prev_mouse_y - tip.h - 6;
+            }
+            sol_draw_box_shadow(surf, tip, 6, 0, 4, 8, 0, ctx->theme.shadow);
+            sol_fill_rounded_rect_aa(surf, tip, 6, ctx->theme.panel_bg);
+            sol_draw_rounded_rect_aa(surf, tip, 6, 1, ctx->theme.panel_border);
+            sol_text_draw_box(surf, tf, SOL_RECT(tip.x + 8, tip.y + 5, m.width + 4, m.height),
+                              ctx->hot->tooltip, (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP,
+                              SOL_WRAP_NONE);
+        }
+    }
+}
+/* === END sol_ui.c === */
 
 #endif /* SOLSTICESFG_IMPLEMENTATION_INCLUDED */
 #endif /* SOL_IMPLEMENTATION */
