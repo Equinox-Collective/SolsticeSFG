@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build Release Assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Amalgamation & Single-Header
+        run: |
+          make MODE=release amalgamate static shared
+          mkdir -p release_assets
+          cp dist/solsticesfg.h release_assets/solsticesfg.h
+          cp build/release/lib/libsolsticesfg.a release_assets/libsolsticesfg_linux_x86_64.a
+          cp build/release/lib/libsolsticesfg.so release_assets/libsolsticesfg_linux_x86_64.so
+
+      - name: Generate Checksums
+        working-directory: release_assets
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release_assets/*
+          draft: false
+          prerelease: false
+          generate_release_notes: true

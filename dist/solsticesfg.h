@@ -46,8 +46,8 @@
 extern "C" {
 #endif
 
-#define SOL_VERSION_MAJOR 0
-#define SOL_VERSION_MINOR 1
+#define SOL_VERSION_MAJOR 1
+#define SOL_VERSION_MINOR 0
 #define SOL_VERSION_PATCH 0
 
 /* Symbol visibility for shared library builds */
@@ -2137,7 +2137,7 @@ bool sol__simd_convert_row(uint32_t *dst, sol_pixel_format_t dst_fmt, const uint
 /* === BEGIN sol_core.c === */
 
 const char *sol_version_string(void) {
-    return "0.1.0";
+    return "1.0.0";
 }
 
 sol_rect_t sol_rect_intersect(sol_rect_t a, sol_rect_t b) {
