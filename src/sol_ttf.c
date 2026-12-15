@@ -95,6 +95,7 @@ typedef struct sol__ttf_state {
     int32_t *area_row;
     int32_t *cover_row;
     size_t row_cap;
+    uint32_t atlas_version;
 } sol__ttf_state_t;
 
 /* ============================================================================
@@ -1687,11 +1688,12 @@ SOL_PRIVATE bool sol__ttf_alloc_in_atlas(sol__ttf_state_t *st, int32_t w, int32_
     if (ph > st->shelf_h) {
         st->shelf_h = ph;
     }
+    st->atlas_version++;
     return true;
 }
 
-SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepoint, int32_t px_height,
-                           sol_glyph_bitmap_t *out_glyph) {
+SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepoint,
+                                                int32_t px_height, sol_glyph_bitmap_t *out_glyph) {
     sol__ttf_state_t *st = (sol__ttf_state_t *)ttf_state;
     uint16_t gid;
     size_t i;
@@ -1887,6 +1889,7 @@ SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepo
                                        (size_t)ax,
                                    st->fallback_bmp + (size_t)row * (size_t)bw, (size_t)bw);
                     }
+                    st->atlas_version++;
                     s->atlas_x = ax;
                     s->atlas_y = ay;
                     s->standalone = false;
@@ -1904,7 +1907,6 @@ SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepo
                     out_glyph->pitch = bw;
                     out_glyph->pixels = st->fallback_bmp;
                 }
-
                 out_glyph->width = bw;
                 out_glyph->height = bh;
                 out_glyph->bearing_x = bx;
@@ -2003,7 +2005,7 @@ sol_status_t sol_font_load_ttf_mem(sol_font_t *font, const uint8_t *data, size_t
     SOL_MEMCPY(st->owned_data, data, size);
     st->data = st->owned_data;
     SOL_MEMSET(st->atlas, 0, (size_t)SOL__TTF_ATLAS_W * (size_t)SOL__TTF_ATLAS_H);
-
+    st->atlas_version = 1u;
     for (t = 0u; t < n_tables; ++t) {
         const uint8_t *rec = st->data + sfnt_off + 12u + (size_t)t * 16u;
         uint32_t off = sol__ttf_u32(rec + 8u);
@@ -2126,4 +2128,29 @@ fail:
         SOL_MEMSET(font, 0, sizeof(*font));
     }
     return SOL_ERR_INVALID_ARG;
+}
+
+bool sol_font_get_atlas(const sol_font_t *font, const uint8_t **out_pixels, int32_t *out_w,
+                        int32_t *out_h, uint32_t *out_version) {
+    const sol__ttf_state_t *st;
+    if (font == NULL || font->kind != SOL_FONT_TTF || font->ttf_state == NULL) {
+        return false;
+    }
+    st = (const sol__ttf_state_t *)font->ttf_state;
+    if (st->atlas == NULL) {
+        return false;
+    }
+    if (out_pixels != NULL) {
+        *out_pixels = st->atlas;
+    }
+    if (out_w != NULL) {
+        *out_w = SOL__TTF_ATLAS_W;
+    }
+    if (out_h != NULL) {
+        *out_h = SOL__TTF_ATLAS_H;
+    }
+    if (out_version != NULL) {
+        *out_version = st->atlas_version;
+    }
+    return true;
 }

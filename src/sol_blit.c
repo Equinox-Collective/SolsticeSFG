@@ -319,8 +319,7 @@ SOL_PRIVATE void sol__blit_scaled_rows(int32_t y_start, int32_t y_end, void *use
                 }
             } else {
                 for (col = ctx->dr.x; col < ctx->dr.x + ctx->dr.w; ++col) {
-                    d_row[col] =
-                        sol_color_blend_mode(d_row[col], s_row[sx_fp16 >> 16], ctx->mode);
+                    d_row[col] = sol_color_blend_mode(d_row[col], s_row[sx_fp16 >> 16], ctx->mode);
                     sx_fp16 += ctx->step_x;
                 }
             }
@@ -398,10 +397,8 @@ void sol_blit_scaled(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_
         ctx.step_x = ((int64_t)sr.w << 16) / (int64_t)dst_rect.w;
         ctx.step_y = ((int64_t)sr.h << 16) / (int64_t)dst_rect.h;
     } else {
-        ctx.step_x =
-            ((int64_t)(sr.w - 1) << 16) / (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
-        ctx.step_y =
-            ((int64_t)(sr.h - 1) << 16) / (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
+        ctx.step_x = ((int64_t)(sr.w - 1) << 16) / (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
+        ctx.step_y = ((int64_t)(sr.h - 1) << 16) / (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
     }
     ctx.sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * ctx.step_x;
     ctx.sy0_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * ctx.step_y;
@@ -555,7 +552,6 @@ void sol_blit_transformed(sol_surface_t *dst, const sol_surface_t *src, sol_rect
         sol__blit_xform_rows(bbox.y, bbox.y + bbox.h, &ctx);
     }
 }
-
 
 void sol_blit_9slice(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_t *src,
                      sol_rect_t src_rect, sol_9slice_t margins, bool bilinear,

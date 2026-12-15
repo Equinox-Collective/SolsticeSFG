@@ -200,9 +200,9 @@ SOL_PRIVATE void sol__blur_rrect_h_worker(int32_t y0, int32_t y1, void *user) {
             int32_t x1 = (int32_t)SOL_MIN((int64_t)ctx->rect.x + ctx->rect.w - 1 - inset,
                                           (int64_t)ctx->r.x + ctx->r.w - 1);
             if (x1 > x0) {
-                sol__stackblur_span(
-                    ctx->surf->pixels + (size_t)row * (size_t)ctx->surf->stride + (size_t)x0,
-                    x1 - x0 + 1, 1, ctx->rad);
+                sol__stackblur_span(ctx->surf->pixels + (size_t)row * (size_t)ctx->surf->stride +
+                                        (size_t)x0,
+                                    x1 - x0 + 1, 1, ctx->rad);
             }
         }
     }
@@ -229,9 +229,9 @@ SOL_PRIVATE void sol__blur_rrect_v_worker(int32_t x0, int32_t x1, void *user) {
             int32_t y1 = (int32_t)SOL_MIN((int64_t)ctx->rect.y + ctx->rect.h - 1 - inset,
                                           (int64_t)ctx->r.y + ctx->r.h - 1);
             if (y1 > y0) {
-                sol__stackblur_span(
-                    ctx->surf->pixels + (size_t)y0 * (size_t)ctx->surf->stride + (size_t)col,
-                    y1 - y0 + 1, ctx->surf->stride, ctx->rad);
+                sol__stackblur_span(ctx->surf->pixels + (size_t)y0 * (size_t)ctx->surf->stride +
+                                        (size_t)col,
+                                    y1 - y0 + 1, ctx->surf->stride, ctx->rad);
             }
         }
     }

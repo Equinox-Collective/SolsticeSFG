@@ -714,11 +714,109 @@ SOL_API bool sol_font_lookup_glyph_sized(sol_font_t *font, uint32_t codepoint, i
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
 SOL_API sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path,
                                             int32_t default_px_height, sol_arena_t *arena);
+SOL_API bool sol_font_get_atlas(const sol_font_t *font, const uint8_t **out_pixels, int32_t *out_w,
+                                int32_t *out_h, uint32_t *out_version);
 #endif
 
 #ifdef __cplusplus
 }
 #endif
+
+/* ============================================================================
+ * Phase 10.2: 2D Render Command Stream (sol_cmd.c)
+ * ============================================================================ */
+
+typedef enum sol_cmd_kind {
+    SOL_CMD_NOP = 0,
+    SOL_CMD_SET_CLIP,
+    SOL_CMD_CLEAR,
+    SOL_CMD_RECT,
+    SOL_CMD_ROUNDED_RECT,
+    SOL_CMD_ROUNDED_BORDER,
+    SOL_CMD_CIRCLE,
+    SOL_CMD_LINE_AA,
+    SOL_CMD_GRADIENT_4,
+    SOL_CMD_BOX_SHADOW,
+    SOL_CMD_BLUR_ROUNDED,
+    SOL_CMD_BLIT_SURFACE,
+    SOL_CMD_BLIT_ALPHA_MASK
+} sol_cmd_kind_t;
+
+typedef struct sol_cmd {
+    sol_cmd_kind_t kind;
+    sol_rect_t rect;
+    sol_color_t color;
+    sol_color_t c1;
+    sol_color_t c2;
+    sol_color_t c3;
+    sol_corner_radii_t radii;
+    int32_t thickness;
+    int32_t blur_radius;
+    int32_t offset_x;
+    int32_t offset_y;
+    int32_t spread;
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    const sol_surface_t *src_surf;
+    sol_rect_t src_rect;
+    const uint8_t *mask;
+    int32_t mask_w;
+    int32_t mask_h;
+    int32_t mask_stride;
+    uint64_t gpu_tex_id; /* Optional cache key for GPU texture / font atlas */
+    bool bilinear;
+    sol_blend_mode_t blend_mode;
+} sol_cmd_t;
+
+typedef struct sol_cmd_list {
+    sol_cmd_t *cmds;
+    size_t count;
+    size_t capacity;
+    bool owns_memory;
+    bool oom;
+} sol_cmd_list_t;
+
+/* Lifecycle */
+SOL_API sol_status_t sol_cmd_list_init_fixed(sol_cmd_list_t *list, sol_cmd_t *backing,
+                                             size_t capacity);
+SOL_API sol_status_t sol_cmd_list_init(sol_cmd_list_t *list, size_t initial_capacity);
+SOL_API void sol_cmd_list_destroy(sol_cmd_list_t *list);
+SOL_API void sol_cmd_list_reset(sol_cmd_list_t *list);
+SOL_API sol_status_t sol_cmd_push(sol_cmd_list_t *list, const sol_cmd_t *cmd);
+
+/* Command Recorders */
+SOL_API void sol_cmd_set_clip(sol_cmd_list_t *list, sol_rect_t clip);
+SOL_API void sol_cmd_clear(sol_cmd_list_t *list, sol_color_t color);
+SOL_API void sol_cmd_fill_rect(sol_cmd_list_t *list, sol_rect_t rect, sol_color_t color);
+SOL_API void sol_cmd_fill_rounded_rect_ex(sol_cmd_list_t *list, sol_rect_t rect,
+                                          sol_corner_radii_t radii, sol_color_t color);
+SOL_API void sol_cmd_draw_rounded_rect(sol_cmd_list_t *list, sol_rect_t rect, int32_t radius,
+                                       int32_t thickness, sol_color_t color);
+SOL_API void sol_cmd_fill_circle(sol_cmd_list_t *list, int32_t cx, int32_t cy, int32_t radius,
+                                 sol_color_t color);
+SOL_API void sol_cmd_draw_circle(sol_cmd_list_t *list, int32_t cx, int32_t cy, int32_t radius,
+                                 int32_t thickness, sol_color_t color);
+SOL_API void sol_cmd_draw_line_aa(sol_cmd_list_t *list, int32_t x0, int32_t y0, int32_t x1,
+                                  int32_t y1, int32_t thickness, sol_color_t color);
+SOL_API void sol_cmd_gradient_4(sol_cmd_list_t *list, sol_rect_t rect, sol_color_t tl,
+                                sol_color_t tr, sol_color_t br, sol_color_t bl);
+SOL_API void sol_cmd_box_shadow(sol_cmd_list_t *list, sol_rect_t rect, int32_t corner_radius,
+                                int32_t offset_x, int32_t offset_y, int32_t blur_radius,
+                                int32_t spread, sol_color_t color);
+SOL_API void sol_cmd_blur_rounded(sol_cmd_list_t *list, sol_rect_t rect, int32_t corner_radius,
+                                  int32_t blur_radius);
+SOL_API void sol_cmd_blit(sol_cmd_list_t *list, sol_rect_t dst_rect, const sol_surface_t *src,
+                          sol_rect_t src_rect, sol_color_t tint, bool bilinear,
+                          sol_blend_mode_t mode, uint64_t gpu_tex_id);
+SOL_API void sol_cmd_alpha_mask(sol_cmd_list_t *list, int32_t dx, int32_t dy, const uint8_t *mask,
+                                int32_t mask_w, int32_t mask_h, int32_t mask_stride,
+                                sol_rect_t src_rect, sol_color_t color, uint64_t gpu_tex_id);
+
+/* Software SIMD/MT Executor */
+SOL_API void sol_cmd_exec_software(const sol_cmd_list_t *list, sol_surface_t *dst);
+
 
 /* ============================================================================
  * Phase 5.4: Text Measurement, Layout & Rich Rendering (sol_text.c)
@@ -794,6 +892,11 @@ SOL_API void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t
                                const char *utf8, size_t byte_len, const sol_text_style_t *style,
                                sol_text_align_t align, sol_text_valign_t valign,
                                sol_text_wrap_t wrap);
+
+SOL_API void sol_text_record_box(sol_cmd_list_t *cmds, sol_font_t *font, sol_rect_t box,
+                                 const char *utf8, size_t byte_len, const sol_text_style_t *style,
+                                 sol_text_align_t align, sol_text_valign_t valign,
+                                 sol_text_wrap_t wrap);
 
 SOL_API size_t sol_text_hit_test(sol_font_t *font, const char *utf8, size_t byte_len,
                                  const sol_text_style_t *style, int32_t max_width,
@@ -1167,6 +1270,7 @@ SOL_API void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bound
                          const sol_input_t *input);
 SOL_API void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf);
 
+SOL_API void sol_ui_record(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_cmd_list_t *cmds);
 /* Declarative Tree Widget Initializers */
 SOL_API void sol_ui_box(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
 SOL_API void sol_ui_label(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
@@ -1232,7 +1336,8 @@ typedef void (*sol_mt_range_fn)(int32_t start, int32_t end, void *user_data);
 SOL_API sol_status_t sol_mt_init(int32_t num_threads);
 SOL_API void sol_mt_shutdown(void);
 SOL_API int32_t sol_mt_thread_count(void);
-SOL_API void sol_mt_parallel_for(int32_t start, int32_t end, int32_t min_grain,
-                                 sol_mt_range_fn fn, void *user_data);
+SOL_API void sol_mt_parallel_for(int32_t start, int32_t end, int32_t min_grain, sol_mt_range_fn fn,
+                                 void *user_data);
+
 
 #endif /* SOLSTICESFG_H */

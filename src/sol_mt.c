@@ -5,31 +5,31 @@
 
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_THREADS)
 
-#ifdef _WIN32
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
+    #ifdef _WIN32
+        #ifndef WIN32_LEAN_AND_MEAN
+            #define WIN32_LEAN_AND_MEAN
+        #endif
+        #ifndef NOMINMAX
+            #define NOMINMAX
+        #endif
+        #include <windows.h>
+    #else
+        #include <pthread.h>
+        #include <unistd.h>
+        #if !defined(SOL_NO_STDIO)
+            #include <stdio.h>
+        #endif
     #endif
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #include <windows.h>
-#else
-    #include <pthread.h>
-    #include <unistd.h>
-    #if !defined(SOL_NO_STDIO)
-        #include <stdio.h>
-    #endif
-#endif
 
 static int32_t sol__mt_detect_cores(void) {
-#ifdef _WIN32
+    #ifdef _WIN32
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     return (si.dwNumberOfProcessors > 0u) ? (int32_t)si.dwNumberOfProcessors : 1;
-#elif defined(_SC_NPROCESSORS_ONLN)
+    #elif defined(_SC_NPROCESSORS_ONLN)
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return (n > 0L) ? (int32_t)n : 1;
-#elif !defined(SOL_NO_STDIO)
+    #elif !defined(SOL_NO_STDIO)
     /* Fallback for strict -std=c99 glibc headers where _SC_NPROCESSORS_ONLN may be hidden */
     FILE *fp = fopen("/sys/devices/system/cpu/online", "rb");
     if (fp != NULL) {
@@ -56,9 +56,9 @@ static int32_t sol__mt_detect_cores(void) {
         }
     }
     return 4;
-#else
+    #else
     return 4;
-#endif
+    #endif
 }
 
 typedef struct sol__mt_state {
@@ -75,7 +75,7 @@ typedef struct sol__mt_state {
     int32_t total_chunks;
     bool in_dispatch;
 
-#ifdef _WIN32
+    #ifdef _WIN32
     HANDLE workers[SOL__MT_MAX_WORKERS];
     HANDLE kick_evs[SOL__MT_MAX_WORKERS];
     HANDLE done_ev;
@@ -84,7 +84,7 @@ typedef struct sol__mt_state {
     volatile LONG shutdown_flag;
     CRITICAL_SECTION ttf_cs;
     volatile LONG ttf_cs_state; /* 0=uninit, 1=initing, 2=ready */
-#else
+    #else
     pthread_t workers[SOL__MT_MAX_WORKERS];
     pthread_mutex_t mtx;
     pthread_cond_t cond_work;
@@ -95,7 +95,7 @@ typedef struct sol__mt_state {
     int32_t next_chunk;
     int32_t active_threads;
     bool shutdown_flag;
-#endif
+    #endif
 } sol__mt_state_t;
 
 static sol__mt_state_t g_mt;
@@ -103,13 +103,13 @@ static sol__mt_state_t g_mt;
 static void sol__mt_run_chunks(void) {
     for (;;) {
         int32_t cidx;
-#ifdef _WIN32
+    #ifdef _WIN32
         cidx = (int32_t)InterlockedIncrement(&g_mt.next_chunk) - 1;
-#else
+    #else
         pthread_mutex_lock(&g_mt.chunk_mtx);
         cidx = g_mt.next_chunk++;
         pthread_mutex_unlock(&g_mt.chunk_mtx);
-#endif
+    #endif
         if (cidx >= g_mt.total_chunks) {
             break;
         }
@@ -126,7 +126,7 @@ static void sol__mt_run_chunks(void) {
     }
 }
 
-#ifdef _WIN32
+    #ifdef _WIN32
 
 static DWORD WINAPI sol__mt_worker_proc(LPVOID arg) {
     int32_t idx = (int32_t)(intptr_t)arg;
@@ -292,7 +292,7 @@ void sol__ttf_unlock(void) {
     LeaveCriticalSection(&g_mt.ttf_cs);
 }
 
-#else /* POSIX pthread */
+    #else /* POSIX pthread */
 
 static pthread_mutex_t g_sol_ttf_mtx = PTHREAD_MUTEX_INITIALIZER;
 
@@ -454,7 +454,7 @@ void sol__ttf_unlock(void) {
     pthread_mutex_unlock(&g_sol_ttf_mtx);
 }
 
-#endif /* _WIN32 */
+    #endif /* _WIN32 */
 
 int32_t sol_mt_thread_count(void) {
     return g_mt.initialized ? g_mt.total_threads : 1;

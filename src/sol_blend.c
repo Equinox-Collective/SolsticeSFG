@@ -730,8 +730,9 @@ SOL_PRIVATE void sol__grad_rad_rows(int32_t y_start, int32_t y_end, void *user) 
                 }
             }
 
-            t = (dist >= (uint64_t)ctx->radius) ? 255u
-                                                : (uint8_t)((dist * 255ull) / (uint64_t)ctx->radius);
+            t = (dist >= (uint64_t)ctx->radius)
+                    ? 255u
+                    : (uint8_t)((dist * 255ull) / (uint64_t)ctx->radius);
             dst[col] = sol__blend_argb_fast(dst[col], ctx->grad_lut[t]);
         }
     }
@@ -824,9 +825,8 @@ SOL_PRIVATE void sol__grad4_rows(int32_t y_start, int32_t y_end, void *user) {
                 b_fp += db;
             }
         } else {
-            int32_t da =
-                (((int32_t)SOL_COLOR_A(right_c) - (int32_t)SOL_COLOR_A(left_c)) << 16) /
-                ctx->denom_w;
+            int32_t da = (((int32_t)SOL_COLOR_A(right_c) - (int32_t)SOL_COLOR_A(left_c)) << 16) /
+                         ctx->denom_w;
             int32_t a_fp = ((int32_t)SOL_COLOR_A(left_c) << 16) + 0x8000 + da * x_off;
             for (col = ctx->r.x; col < ctx->r.x + ctx->r.w; ++col) {
                 uint32_t aa = (uint32_t)((a_fp < 0) ? 0 : ((a_fp > 0xFF0000) ? 255 : (a_fp >> 16)));

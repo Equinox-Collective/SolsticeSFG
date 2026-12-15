@@ -731,11 +731,109 @@ SOL_API bool sol_font_lookup_glyph_sized(sol_font_t *font, uint32_t codepoint, i
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
 SOL_API sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path,
                                             int32_t default_px_height, sol_arena_t *arena);
+SOL_API bool sol_font_get_atlas(const sol_font_t *font, const uint8_t **out_pixels, int32_t *out_w,
+                                int32_t *out_h, uint32_t *out_version);
 #endif
 
 #ifdef __cplusplus
 }
 #endif
+
+/* ============================================================================
+ * Phase 10.2: 2D Render Command Stream (sol_cmd.c)
+ * ============================================================================ */
+
+typedef enum sol_cmd_kind {
+    SOL_CMD_NOP = 0,
+    SOL_CMD_SET_CLIP,
+    SOL_CMD_CLEAR,
+    SOL_CMD_RECT,
+    SOL_CMD_ROUNDED_RECT,
+    SOL_CMD_ROUNDED_BORDER,
+    SOL_CMD_CIRCLE,
+    SOL_CMD_LINE_AA,
+    SOL_CMD_GRADIENT_4,
+    SOL_CMD_BOX_SHADOW,
+    SOL_CMD_BLUR_ROUNDED,
+    SOL_CMD_BLIT_SURFACE,
+    SOL_CMD_BLIT_ALPHA_MASK
+} sol_cmd_kind_t;
+
+typedef struct sol_cmd {
+    sol_cmd_kind_t kind;
+    sol_rect_t rect;
+    sol_color_t color;
+    sol_color_t c1;
+    sol_color_t c2;
+    sol_color_t c3;
+    sol_corner_radii_t radii;
+    int32_t thickness;
+    int32_t blur_radius;
+    int32_t offset_x;
+    int32_t offset_y;
+    int32_t spread;
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    const sol_surface_t *src_surf;
+    sol_rect_t src_rect;
+    const uint8_t *mask;
+    int32_t mask_w;
+    int32_t mask_h;
+    int32_t mask_stride;
+    uint64_t gpu_tex_id; /* Optional cache key for GPU texture / font atlas */
+    bool bilinear;
+    sol_blend_mode_t blend_mode;
+} sol_cmd_t;
+
+typedef struct sol_cmd_list {
+    sol_cmd_t *cmds;
+    size_t count;
+    size_t capacity;
+    bool owns_memory;
+    bool oom;
+} sol_cmd_list_t;
+
+/* Lifecycle */
+SOL_API sol_status_t sol_cmd_list_init_fixed(sol_cmd_list_t *list, sol_cmd_t *backing,
+                                             size_t capacity);
+SOL_API sol_status_t sol_cmd_list_init(sol_cmd_list_t *list, size_t initial_capacity);
+SOL_API void sol_cmd_list_destroy(sol_cmd_list_t *list);
+SOL_API void sol_cmd_list_reset(sol_cmd_list_t *list);
+SOL_API sol_status_t sol_cmd_push(sol_cmd_list_t *list, const sol_cmd_t *cmd);
+
+/* Command Recorders */
+SOL_API void sol_cmd_set_clip(sol_cmd_list_t *list, sol_rect_t clip);
+SOL_API void sol_cmd_clear(sol_cmd_list_t *list, sol_color_t color);
+SOL_API void sol_cmd_fill_rect(sol_cmd_list_t *list, sol_rect_t rect, sol_color_t color);
+SOL_API void sol_cmd_fill_rounded_rect_ex(sol_cmd_list_t *list, sol_rect_t rect,
+                                          sol_corner_radii_t radii, sol_color_t color);
+SOL_API void sol_cmd_draw_rounded_rect(sol_cmd_list_t *list, sol_rect_t rect, int32_t radius,
+                                       int32_t thickness, sol_color_t color);
+SOL_API void sol_cmd_fill_circle(sol_cmd_list_t *list, int32_t cx, int32_t cy, int32_t radius,
+                                 sol_color_t color);
+SOL_API void sol_cmd_draw_circle(sol_cmd_list_t *list, int32_t cx, int32_t cy, int32_t radius,
+                                 int32_t thickness, sol_color_t color);
+SOL_API void sol_cmd_draw_line_aa(sol_cmd_list_t *list, int32_t x0, int32_t y0, int32_t x1,
+                                  int32_t y1, int32_t thickness, sol_color_t color);
+SOL_API void sol_cmd_gradient_4(sol_cmd_list_t *list, sol_rect_t rect, sol_color_t tl,
+                                sol_color_t tr, sol_color_t br, sol_color_t bl);
+SOL_API void sol_cmd_box_shadow(sol_cmd_list_t *list, sol_rect_t rect, int32_t corner_radius,
+                                int32_t offset_x, int32_t offset_y, int32_t blur_radius,
+                                int32_t spread, sol_color_t color);
+SOL_API void sol_cmd_blur_rounded(sol_cmd_list_t *list, sol_rect_t rect, int32_t corner_radius,
+                                  int32_t blur_radius);
+SOL_API void sol_cmd_blit(sol_cmd_list_t *list, sol_rect_t dst_rect, const sol_surface_t *src,
+                          sol_rect_t src_rect, sol_color_t tint, bool bilinear,
+                          sol_blend_mode_t mode, uint64_t gpu_tex_id);
+SOL_API void sol_cmd_alpha_mask(sol_cmd_list_t *list, int32_t dx, int32_t dy, const uint8_t *mask,
+                                int32_t mask_w, int32_t mask_h, int32_t mask_stride,
+                                sol_rect_t src_rect, sol_color_t color, uint64_t gpu_tex_id);
+
+/* Software SIMD/MT Executor */
+SOL_API void sol_cmd_exec_software(const sol_cmd_list_t *list, sol_surface_t *dst);
+
 
 /* ============================================================================
  * Phase 5.4: Text Measurement, Layout & Rich Rendering (sol_text.c)
@@ -811,6 +909,11 @@ SOL_API void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t
                                const char *utf8, size_t byte_len, const sol_text_style_t *style,
                                sol_text_align_t align, sol_text_valign_t valign,
                                sol_text_wrap_t wrap);
+
+SOL_API void sol_text_record_box(sol_cmd_list_t *cmds, sol_font_t *font, sol_rect_t box,
+                                 const char *utf8, size_t byte_len, const sol_text_style_t *style,
+                                 sol_text_align_t align, sol_text_valign_t valign,
+                                 sol_text_wrap_t wrap);
 
 SOL_API size_t sol_text_hit_test(sol_font_t *font, const char *utf8, size_t byte_len,
                                  const sol_text_style_t *style, int32_t max_width,
@@ -1184,6 +1287,7 @@ SOL_API void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bound
                          const sol_input_t *input);
 SOL_API void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf);
 
+SOL_API void sol_ui_record(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_cmd_list_t *cmds);
 /* Declarative Tree Widget Initializers */
 SOL_API void sol_ui_box(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent);
 SOL_API void sol_ui_label(sol_ui_ctx_t *ctx, sol_widget_t *w, sol_widget_t *parent,
@@ -1249,8 +1353,9 @@ typedef void (*sol_mt_range_fn)(int32_t start, int32_t end, void *user_data);
 SOL_API sol_status_t sol_mt_init(int32_t num_threads);
 SOL_API void sol_mt_shutdown(void);
 SOL_API int32_t sol_mt_thread_count(void);
-SOL_API void sol_mt_parallel_for(int32_t start, int32_t end, int32_t min_grain,
-                                 sol_mt_range_fn fn, void *user_data);
+SOL_API void sol_mt_parallel_for(int32_t start, int32_t end, int32_t min_grain, sol_mt_range_fn fn,
+                                 void *user_data);
+
 
 #endif /* SOLSTICESFG_H */
 /* === END solsticesfg.h === */
@@ -3311,8 +3416,9 @@ SOL_PRIVATE void sol__grad_rad_rows(int32_t y_start, int32_t y_end, void *user) 
                 }
             }
 
-            t = (dist >= (uint64_t)ctx->radius) ? 255u
-                                                : (uint8_t)((dist * 255ull) / (uint64_t)ctx->radius);
+            t = (dist >= (uint64_t)ctx->radius)
+                    ? 255u
+                    : (uint8_t)((dist * 255ull) / (uint64_t)ctx->radius);
             dst[col] = sol__blend_argb_fast(dst[col], ctx->grad_lut[t]);
         }
     }
@@ -3405,9 +3511,8 @@ SOL_PRIVATE void sol__grad4_rows(int32_t y_start, int32_t y_end, void *user) {
                 b_fp += db;
             }
         } else {
-            int32_t da =
-                (((int32_t)SOL_COLOR_A(right_c) - (int32_t)SOL_COLOR_A(left_c)) << 16) /
-                ctx->denom_w;
+            int32_t da = (((int32_t)SOL_COLOR_A(right_c) - (int32_t)SOL_COLOR_A(left_c)) << 16) /
+                         ctx->denom_w;
             int32_t a_fp = ((int32_t)SOL_COLOR_A(left_c) << 16) + 0x8000 + da * x_off;
             for (col = ctx->r.x; col < ctx->r.x + ctx->r.w; ++col) {
                 uint32_t aa = (uint32_t)((a_fp < 0) ? 0 : ((a_fp > 0xFF0000) ? 255 : (a_fp >> 16)));
@@ -5939,9 +6044,9 @@ SOL_PRIVATE void sol__blur_rrect_h_worker(int32_t y0, int32_t y1, void *user) {
             int32_t x1 = (int32_t)SOL_MIN((int64_t)ctx->rect.x + ctx->rect.w - 1 - inset,
                                           (int64_t)ctx->r.x + ctx->r.w - 1);
             if (x1 > x0) {
-                sol__stackblur_span(
-                    ctx->surf->pixels + (size_t)row * (size_t)ctx->surf->stride + (size_t)x0,
-                    x1 - x0 + 1, 1, ctx->rad);
+                sol__stackblur_span(ctx->surf->pixels + (size_t)row * (size_t)ctx->surf->stride +
+                                        (size_t)x0,
+                                    x1 - x0 + 1, 1, ctx->rad);
             }
         }
     }
@@ -5968,9 +6073,9 @@ SOL_PRIVATE void sol__blur_rrect_v_worker(int32_t x0, int32_t x1, void *user) {
             int32_t y1 = (int32_t)SOL_MIN((int64_t)ctx->rect.y + ctx->rect.h - 1 - inset,
                                           (int64_t)ctx->r.y + ctx->r.h - 1);
             if (y1 > y0) {
-                sol__stackblur_span(
-                    ctx->surf->pixels + (size_t)y0 * (size_t)ctx->surf->stride + (size_t)col,
-                    y1 - y0 + 1, ctx->surf->stride, ctx->rad);
+                sol__stackblur_span(ctx->surf->pixels + (size_t)y0 * (size_t)ctx->surf->stride +
+                                        (size_t)col,
+                                    y1 - y0 + 1, ctx->surf->stride, ctx->rad);
             }
         }
     }
@@ -7489,8 +7594,7 @@ SOL_PRIVATE void sol__blit_scaled_rows(int32_t y_start, int32_t y_end, void *use
                 }
             } else {
                 for (col = ctx->dr.x; col < ctx->dr.x + ctx->dr.w; ++col) {
-                    d_row[col] =
-                        sol_color_blend_mode(d_row[col], s_row[sx_fp16 >> 16], ctx->mode);
+                    d_row[col] = sol_color_blend_mode(d_row[col], s_row[sx_fp16 >> 16], ctx->mode);
                     sx_fp16 += ctx->step_x;
                 }
             }
@@ -7568,10 +7672,8 @@ void sol_blit_scaled(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_
         ctx.step_x = ((int64_t)sr.w << 16) / (int64_t)dst_rect.w;
         ctx.step_y = ((int64_t)sr.h << 16) / (int64_t)dst_rect.h;
     } else {
-        ctx.step_x =
-            ((int64_t)(sr.w - 1) << 16) / (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
-        ctx.step_y =
-            ((int64_t)(sr.h - 1) << 16) / (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
+        ctx.step_x = ((int64_t)(sr.w - 1) << 16) / (int64_t)(dst_rect.w > 1 ? (dst_rect.w - 1) : 1);
+        ctx.step_y = ((int64_t)(sr.h - 1) << 16) / (int64_t)(dst_rect.h > 1 ? (dst_rect.h - 1) : 1);
     }
     ctx.sx0_fp16 = ((int64_t)sr.x << 16) + (int64_t)(dr.x - dst_rect.x) * ctx.step_x;
     ctx.sy0_fp16 = ((int64_t)sr.y << 16) + (int64_t)(dr.y - dst_rect.y) * ctx.step_y;
@@ -7725,7 +7827,6 @@ void sol_blit_transformed(sol_surface_t *dst, const sol_surface_t *src, sol_rect
         sol__blit_xform_rows(bbox.y, bbox.y + bbox.h, &ctx);
     }
 }
-
 
 void sol_blit_9slice(sol_surface_t *dst, sol_rect_t dst_rect, const sol_surface_t *src,
                      sol_rect_t src_rect, sol_9slice_t margins, bool bilinear,
@@ -9136,11 +9237,10 @@ sol_status_t sol_image_save_file(const sol_surface_t *surf, const char *path,
  * ============================================================================ */
 
 SOL_PRIVATE uint32_t sol__crc32(const uint8_t *data, size_t len, uint32_t init) {
-    static const uint32_t k_crc16[16] = {
-        0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu,
-        0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
-        0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
-        0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
+    static const uint32_t k_crc16[16] = {0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu,
+                                         0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
+                                         0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
+                                         0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
     uint32_t crc = ~init;
     size_t i;
 
@@ -11472,6 +11572,7 @@ typedef struct sol__ttf_state {
     int32_t *area_row;
     int32_t *cover_row;
     size_t row_cap;
+    uint32_t atlas_version;
 } sol__ttf_state_t;
 
 /* ============================================================================
@@ -13064,11 +13165,12 @@ SOL_PRIVATE bool sol__ttf_alloc_in_atlas(sol__ttf_state_t *st, int32_t w, int32_
     if (ph > st->shelf_h) {
         st->shelf_h = ph;
     }
+    st->atlas_version++;
     return true;
 }
 
-SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepoint, int32_t px_height,
-                           sol_glyph_bitmap_t *out_glyph) {
+SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepoint,
+                                                int32_t px_height, sol_glyph_bitmap_t *out_glyph) {
     sol__ttf_state_t *st = (sol__ttf_state_t *)ttf_state;
     uint16_t gid;
     size_t i;
@@ -13264,6 +13366,7 @@ SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepo
                                        (size_t)ax,
                                    st->fallback_bmp + (size_t)row * (size_t)bw, (size_t)bw);
                     }
+                    st->atlas_version++;
                     s->atlas_x = ax;
                     s->atlas_y = ay;
                     s->standalone = false;
@@ -13281,7 +13384,6 @@ SOL_PRIVATE bool sol__ttf_lookup_glyph_unlocked(void *ttf_state, uint32_t codepo
                     out_glyph->pitch = bw;
                     out_glyph->pixels = st->fallback_bmp;
                 }
-
                 out_glyph->width = bw;
                 out_glyph->height = bh;
                 out_glyph->bearing_x = bx;
@@ -13380,7 +13482,7 @@ sol_status_t sol_font_load_ttf_mem(sol_font_t *font, const uint8_t *data, size_t
     SOL_MEMCPY(st->owned_data, data, size);
     st->data = st->owned_data;
     SOL_MEMSET(st->atlas, 0, (size_t)SOL__TTF_ATLAS_W * (size_t)SOL__TTF_ATLAS_H);
-
+    st->atlas_version = 1u;
     for (t = 0u; t < n_tables; ++t) {
         const uint8_t *rec = st->data + sfnt_off + 12u + (size_t)t * 16u;
         uint32_t off = sol__ttf_u32(rec + 8u);
@@ -13503,6 +13605,31 @@ fail:
         SOL_MEMSET(font, 0, sizeof(*font));
     }
     return SOL_ERR_INVALID_ARG;
+}
+
+bool sol_font_get_atlas(const sol_font_t *font, const uint8_t **out_pixels, int32_t *out_w,
+                        int32_t *out_h, uint32_t *out_version) {
+    const sol__ttf_state_t *st;
+    if (font == NULL || font->kind != SOL_FONT_TTF || font->ttf_state == NULL) {
+        return false;
+    }
+    st = (const sol__ttf_state_t *)font->ttf_state;
+    if (st->atlas == NULL) {
+        return false;
+    }
+    if (out_pixels != NULL) {
+        *out_pixels = st->atlas;
+    }
+    if (out_w != NULL) {
+        *out_w = SOL__TTF_ATLAS_W;
+    }
+    if (out_h != NULL) {
+        *out_h = SOL__TTF_ATLAS_H;
+    }
+    if (out_version != NULL) {
+        *out_version = st->atlas_version;
+    }
+    return true;
 }
 /* === END sol_ttf.c === */
 
@@ -13763,7 +13890,8 @@ SOL_PRIVATE sol_color_t sol__eval_text_color(const sol_text_style_t *style, int3
     }
 }
 
-SOL_PRIVATE void sol__draw_glyph_styled(sol_surface_t *surf, int32_t gx, int32_t gy,
+SOL_PRIVATE void sol__draw_glyph_styled(sol_surface_t *surf, sol_cmd_list_t *cmds,
+                                        const sol_font_t *owner, int32_t gx, int32_t gy,
                                         const sol_glyph_bitmap_t *g, int32_t scale,
                                         const sol_text_style_t *style, int32_t grad_x0,
                                         int32_t grad_w, int32_t grad_y0, int32_t grad_h,
@@ -13775,12 +13903,44 @@ SOL_PRIVATE void sol__draw_glyph_styled(sol_surface_t *surf, int32_t gx, int32_t
     int32_t w_draw = w_sc + (is_bold ? 1 : 0);
     int32_t r;
 
+    if (cmds != NULL) {
+        const uint8_t *atlas_px = NULL;
+        int32_t aw = 0;
+        int32_t ah = 0;
+        uint32_t aver = 0u;
+        sol_color_t col = sol__eval_text_color(style, gx + w_sc / 2, gy + h_sc / 2, grad_x0, grad_w,
+                                               grad_y0, grad_h, override_color);
+
+        if (!g->is_1bpp && scale == 1 && !is_italic &&
+            sol_font_get_atlas(owner, &atlas_px, &aw, &ah, &aver) && g->pixels >= atlas_px &&
+            g->pixels < atlas_px + (size_t)aw * (size_t)ah) {
+            size_t off = (size_t)(g->pixels - atlas_px);
+            int32_t ax = (int32_t)(off % (size_t)aw);
+            int32_t ay = (int32_t)(off / (size_t)aw);
+            uint64_t tex_id = ((uint64_t)(uintptr_t)atlas_px) ^ ((uint64_t)aver << 48);
+            sol_cmd_alpha_mask(cmds, gx, gy, atlas_px, aw, ah, aw,
+                               SOL_RECT(ax, ay, g->width, g->height), col, tex_id);
+            if (is_bold) {
+                sol_cmd_alpha_mask(cmds, gx + 1, gy, atlas_px, aw, ah, aw,
+                                   SOL_RECT(ax, ay, g->width, g->height), col, tex_id);
+            }
+            return;
+        }
+
+        if (!g->is_1bpp && scale == 1 && !is_italic) {
+            sol_cmd_alpha_mask(cmds, gx, gy, g->pixels, g->width, g->height, g->pitch,
+                               SOL_RECT(0, 0, g->width, g->height), col,
+                               (uint64_t)(uintptr_t)g->pixels);
+            return;
+        }
+    }
+
     for (r = 0; r < h_sc; ++r) {
         int32_t py = gy + r;
         int32_t shear_x = is_italic ? ((h_sc - 1 - r) / 4) : 0;
         int32_t c;
 
-        if (py < surf->clip.y || py >= surf->clip.y + surf->clip.h) {
+        if (surf != NULL && (py < surf->clip.y || py >= surf->clip.y + surf->clip.h)) {
             continue;
         }
 
@@ -13800,13 +13960,20 @@ SOL_PRIVATE void sol__draw_glyph_styled(sol_surface_t *surf, int32_t gx, int32_t
             }
 
             px = gx + c + shear_x;
-            if (px < surf->clip.x || px >= surf->clip.x + surf->clip.w) {
-                continue;
-            }
-
             col = sol__eval_text_color(style, px, py, grad_x0, grad_w, grad_y0, grad_h,
                                        override_color);
-            sol__plot_cov(surf, px, py, col, cov);
+            if (cmds != NULL) {
+                uint32_t sa = sol__div255((uint32_t)SOL_COLOR_A(col) * (uint32_t)cov);
+                if (sa > 0u) {
+                    sol_cmd_fill_rect(cmds, SOL_RECT(px, py, 1, 1),
+                                      (col & 0x00FFFFFFu) | (sa << 24));
+                }
+            } else if (surf != NULL) {
+                if (px < surf->clip.x || px >= surf->clip.x + surf->clip.w) {
+                    continue;
+                }
+                sol__plot_cov(surf, px, py, col, cov);
+            }
         }
     }
 }
@@ -13818,13 +13985,13 @@ typedef enum sol__text_pass {
     SOL__PASS_FILL
 } sol__text_pass_t;
 
-SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, const char *utf8_base,
-                                       const char *line_start, const char *line_end,
-                                       bool append_ellipsis, int32_t x0, int32_t line_y,
-                                       int32_t line_w, int32_t ascent, int32_t line_h,
-                                       int32_t box_y, int32_t box_h, int32_t target_px,
-                                       int32_t space_adv, const sol_text_style_t *style,
-                                       sol__text_pass_t pass) {
+SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_cmd_list_t *cmds, sol_font_t *font,
+                                       const char *utf8_base, const char *line_start,
+                                       const char *line_end, bool append_ellipsis, int32_t x0,
+                                       int32_t line_y, int32_t line_w, int32_t ascent,
+                                       int32_t line_h, int32_t box_y, int32_t box_h,
+                                       int32_t target_px, int32_t space_adv,
+                                       const sol_text_style_t *style, sol__text_pass_t pass) {
     const char *cur = line_start;
     int32_t pen_x = x0;
     int32_t baseline_y = line_y + ascent;
@@ -13836,6 +14003,7 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
         const char *char_start = cur;
         uint32_t cp = 0u;
         sol_glyph_bitmap_t g;
+        const sol_font_t *owner = font;
         int32_t sc = 1;
         int32_t kern = 0;
         int32_t adv = 0;
@@ -13847,7 +14015,6 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
         if (!did_ellipsis && sol_utf8_next(&cur, line_end, &cp)) {
             byte_idx = (size_t)(char_start - utf8_base);
         } else if (append_ellipsis && !did_ellipsis) {
-            /* Emit 3 dots via '.' glyph */
             did_ellipsis = true;
             cp = '.';
             byte_idx = (size_t)(line_end - utf8_base);
@@ -13858,6 +14025,7 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
         if (did_ellipsis) {
             int dot;
             for (dot = 0; dot < 3; ++dot) {
+                sol_font_lookup_glyph_sized(font, '.', target_px, &g, &owner);
                 sol__text_lookup_cp(font, '.', prev_cp, target_px, space_adv, &g, &sc, &kern, &adv,
                                     &has_px);
                 pen_x += kern + ((glyphs > 0u) ? style->letter_spacing : 0);
@@ -13865,9 +14033,9 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
                     gx = pen_x + g.bearing_x * sc;
                     gy = baseline_y - g.bearing_y * sc;
                     if (pass == SOL__PASS_SHADOW) {
-                        sol__draw_glyph_styled(surf, gx + style->shadow_x, gy + style->shadow_y, &g,
-                                               sc, style, x0, line_w, box_y, box_h,
-                                               style->shadow_color);
+                        sol__draw_glyph_styled(surf, cmds, owner, gx + style->shadow_x,
+                                               gy + style->shadow_y, &g, sc, style, x0, line_w,
+                                               box_y, box_h, style->shadow_color);
                     } else if (pass == SOL__PASS_OUTLINE) {
                         int32_t r = (style->outline_px > 3) ? 3 : style->outline_px;
                         int32_t dy;
@@ -13875,15 +14043,15 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
                         for (dy = -r; dy <= r; ++dy) {
                             for (dx = -r; dx <= r; ++dx) {
                                 if ((dx != 0 || dy != 0) && (dx * dx + dy * dy <= r * r + 1)) {
-                                    sol__draw_glyph_styled(surf, gx + dx, gy + dy, &g, sc, style,
-                                                           x0, line_w, box_y, box_h,
+                                    sol__draw_glyph_styled(surf, cmds, owner, gx + dx, gy + dy, &g,
+                                                           sc, style, x0, line_w, box_y, box_h,
                                                            style->outline_color);
                                 }
                             }
                         }
                     } else if (pass == SOL__PASS_FILL) {
-                        sol__draw_glyph_styled(surf, gx, gy, &g, sc, style, x0, line_w, box_y,
-                                               box_h, 0u);
+                        sol__draw_glyph_styled(surf, cmds, owner, gx, gy, &g, sc, style, x0, line_w,
+                                               box_y, box_h, 0u);
                     }
                 }
                 pen_x += adv;
@@ -13893,22 +14061,28 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
             break;
         }
 
+        sol_font_lookup_glyph_sized(font, cp, target_px, &g, &owner);
         sol__text_lookup_cp(font, cp, prev_cp, target_px, space_adv, &g, &sc, &kern, &adv, &has_px);
         pen_x += kern + ((glyphs > 0u) ? style->letter_spacing : 0);
 
         if (pass == SOL__PASS_SELECTION) {
             if (SOL_COLOR_A(style->selection_bg) > 0u && style->sel_start < style->sel_end &&
                 byte_idx >= style->sel_start && byte_idx < style->sel_end) {
-                sol_fill_rect(surf, SOL_RECT(pen_x, line_y, adv + style->letter_spacing, line_h),
-                              style->selection_bg);
+                sol_rect_t sel_r = SOL_RECT(pen_x, line_y, adv + style->letter_spacing, line_h);
+                if (cmds != NULL) {
+                    sol_cmd_fill_rect(cmds, sel_r, style->selection_bg);
+                } else {
+                    sol_fill_rect(surf, sel_r, style->selection_bg);
+                }
             }
         } else if (has_px) {
             gx = pen_x + g.bearing_x * sc;
             gy = baseline_y - g.bearing_y * sc;
 
             if (pass == SOL__PASS_SHADOW) {
-                sol__draw_glyph_styled(surf, gx + style->shadow_x, gy + style->shadow_y, &g, sc,
-                                       style, x0, line_w, box_y, box_h, style->shadow_color);
+                sol__draw_glyph_styled(surf, cmds, owner, gx + style->shadow_x,
+                                       gy + style->shadow_y, &g, sc, style, x0, line_w, box_y,
+                                       box_h, style->shadow_color);
             } else if (pass == SOL__PASS_OUTLINE) {
                 int32_t r = (style->outline_px > 3) ? 3 : style->outline_px;
                 int32_t dy;
@@ -13916,13 +14090,15 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
                 for (dy = -r; dy <= r; ++dy) {
                     for (dx = -r; dx <= r; ++dx) {
                         if ((dx != 0 || dy != 0) && (dx * dx + dy * dy <= r * r + 1)) {
-                            sol__draw_glyph_styled(surf, gx + dx, gy + dy, &g, sc, style, x0,
-                                                   line_w, box_y, box_h, style->outline_color);
+                            sol__draw_glyph_styled(surf, cmds, owner, gx + dx, gy + dy, &g, sc,
+                                                   style, x0, line_w, box_y, box_h,
+                                                   style->outline_color);
                         }
                     }
                 }
             } else if (pass == SOL__PASS_FILL) {
-                sol__draw_glyph_styled(surf, gx, gy, &g, sc, style, x0, line_w, box_y, box_h, 0u);
+                sol__draw_glyph_styled(surf, cmds, owner, gx, gy, &g, sc, style, x0, line_w, box_y,
+                                       box_h, 0u);
             }
         }
 
@@ -13937,13 +14113,21 @@ SOL_PRIVATE void sol__render_line_pass(sol_surface_t *surf, sol_font_t *font, co
             int32_t uy = baseline_y + SOL_MAX(1, target_px / 10);
             sol_color_t ucol =
                 sol__eval_text_color(style, x0 + line_w / 2, uy, x0, line_w, box_y, box_h, 0u);
-            sol_fill_rect(surf, SOL_RECT(x0, uy, line_w, bar_h), ucol);
+            if (cmds != NULL) {
+                sol_cmd_fill_rect(cmds, SOL_RECT(x0, uy, line_w, bar_h), ucol);
+            } else {
+                sol_fill_rect(surf, SOL_RECT(x0, uy, line_w, bar_h), ucol);
+            }
         }
         if ((style->flags & SOL_TEXT_STRIKETHROUGH) != 0u) {
             int32_t sy = baseline_y - (ascent / 3);
             sol_color_t scol =
                 sol__eval_text_color(style, x0 + line_w / 2, sy, x0, line_w, box_y, box_h, 0u);
-            sol_fill_rect(surf, SOL_RECT(x0, sy, line_w, bar_h), scol);
+            if (cmds != NULL) {
+                sol_cmd_fill_rect(cmds, SOL_RECT(x0, sy, line_w, bar_h), scol);
+            } else {
+                sol_fill_rect(surf, SOL_RECT(x0, sy, line_w, bar_h), scol);
+            }
         }
     }
 }
@@ -14078,9 +14262,10 @@ void sol_text_draw(sol_surface_t *surf, sol_font_t *font, int32_t x, int32_t y, 
         utf8, byte_len, style, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
 }
 
-void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, const char *utf8,
-                       size_t byte_len, const sol_text_style_t *style, sol_text_align_t align,
-                       sol_text_valign_t valign, sol_text_wrap_t wrap) {
+SOL_PRIVATE void sol__text_emit_box(sol_surface_t *surf, sol_cmd_list_t *cmds, sol_font_t *font,
+                                    sol_rect_t box, const char *utf8, size_t byte_len,
+                                    const sol_text_style_t *style, sol_text_align_t align,
+                                    sol_text_valign_t valign, sol_text_wrap_t wrap) {
     sol_text_style_t def_st;
     const sol_text_style_t *st;
     const char *str_end;
@@ -14096,8 +14281,8 @@ void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, co
     int32_t max_lines;
     int32_t line_idx = 0;
 
-    if (surf == NULL || surf->pixels == NULL || font == NULL || utf8 == NULL || box.w <= 0 ||
-        box.h <= 0) {
+    if ((surf == NULL && cmds == NULL) || (surf != NULL && surf->pixels == NULL) || font == NULL ||
+        utf8 == NULL || box.w <= 0 || box.h <= 0) {
         return;
     }
 
@@ -14136,10 +14321,7 @@ void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, co
         bool at_end = (str_end != NULL) ? (p >= str_end) : (*p == '\0');
         bool is_last_fit;
 
-        if (at_end) {
-            break;
-        }
-        if (cur_y >= box.y + box.h) {
+        if (at_end || cur_y >= box.y + box.h) {
             break;
         }
 
@@ -14153,7 +14335,6 @@ void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, co
 
         if ((st->flags & SOL_TEXT_ELLIPSIS) != 0u && (wrap == SOL_WRAP_NONE || is_last_fit)) {
             if (is_last_fit && draw_w <= box.w) {
-                /* Force ellipsis on clipped multiline overflow */
                 sol__text_apply_ellipsis(font, line.start, line.end, st, SOL_MIN(box.w, draw_w - 1),
                                          target_px, space_adv, &draw_end, &draw_w, &use_ell);
             } else {
@@ -14172,23 +14353,23 @@ void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, co
 
         if (cur_y + line_h > box.y) {
             if (SOL_COLOR_A(st->selection_bg) > 0u && st->sel_start < st->sel_end) {
-                sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x,
+                sol__render_line_pass(surf, cmds, font, utf8, line.start, draw_end, use_ell, line_x,
                                       cur_y, draw_w, asc, line_h, box.y, box.h, target_px,
                                       space_adv, st, SOL__PASS_SELECTION);
             }
             if (SOL_COLOR_A(st->shadow_color) > 0u) {
-                sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x,
+                sol__render_line_pass(surf, cmds, font, utf8, line.start, draw_end, use_ell, line_x,
                                       cur_y, draw_w, asc, line_h, box.y, box.h, target_px,
                                       space_adv, st, SOL__PASS_SHADOW);
             }
             if (SOL_COLOR_A(st->outline_color) > 0u && st->outline_px > 0) {
-                sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x,
+                sol__render_line_pass(surf, cmds, font, utf8, line.start, draw_end, use_ell, line_x,
                                       cur_y, draw_w, asc, line_h, box.y, box.h, target_px,
                                       space_adv, st, SOL__PASS_OUTLINE);
             }
-            sol__render_line_pass(surf, font, utf8, line.start, draw_end, use_ell, line_x, cur_y,
-                                  draw_w, asc, line_h, box.y, box.h, target_px, space_adv, st,
-                                  SOL__PASS_FILL);
+            sol__render_line_pass(surf, cmds, font, utf8, line.start, draw_end, use_ell, line_x,
+                                  cur_y, draw_w, asc, line_h, box.y, box.h, target_px, space_adv,
+                                  st, SOL__PASS_FILL);
         }
 
         if (is_last_fit) {
@@ -14197,6 +14378,18 @@ void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, co
         cur_y += step_y;
         p = line.next;
     }
+}
+
+void sol_text_draw_box(sol_surface_t *surf, sol_font_t *font, sol_rect_t box, const char *utf8,
+                       size_t byte_len, const sol_text_style_t *style, sol_text_align_t align,
+                       sol_text_valign_t valign, sol_text_wrap_t wrap) {
+    sol__text_emit_box(surf, NULL, font, box, utf8, byte_len, style, align, valign, wrap);
+}
+
+void sol_text_record_box(sol_cmd_list_t *cmds, sol_font_t *font, sol_rect_t box, const char *utf8,
+                         size_t byte_len, const sol_text_style_t *style, sol_text_align_t align,
+                         sol_text_valign_t valign, sol_text_wrap_t wrap) {
+    sol__text_emit_box(NULL, cmds, font, box, utf8, byte_len, style, align, valign, wrap);
 }
 
 size_t sol_text_hit_test(sol_font_t *font, const char *utf8, size_t byte_len,
@@ -16075,9 +16268,47 @@ void sol_ui_step(sol_ui_ctx_t *ctx, sol_widget_t *root, sol_rect_t bounds,
 /* ============================================================================
  * Tree Renderer (With Clip Stack + Deferred Floating Windows)
  * ============================================================================ */
+SOL_PRIVATE void sol__ui_emit_box_shadow(sol_surface_t *surf, sol_cmd_list_t *cmds, sol_rect_t r,
+                                         int32_t rad, int32_t ox, int32_t oy, int32_t blur,
+                                         sol_color_t col) {
+    if (cmds != NULL) {
+        sol_cmd_box_shadow(cmds, r, rad, ox, oy, blur, 0, col);
+    } else {
+        sol_draw_box_shadow(surf, r, rad, ox, oy, blur, 0, col);
+    }
+}
 
-SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_widget_t *w,
-                                          sol_surface_t *surf) {
+SOL_PRIVATE void sol__ui_emit_fill_rrect(sol_surface_t *surf, sol_cmd_list_t *cmds, sol_rect_t r,
+                                         sol_corner_radii_t rad, sol_color_t col) {
+    if (cmds != NULL) {
+        sol_cmd_fill_rounded_rect_ex(cmds, r, rad, col);
+    } else {
+        sol_fill_rounded_rect_ex_aa(surf, r, rad, col);
+    }
+}
+
+SOL_PRIVATE void sol__ui_emit_draw_rrect(sol_surface_t *surf, sol_cmd_list_t *cmds, sol_rect_t r,
+                                         int32_t rad, int32_t thk, sol_color_t col) {
+    if (cmds != NULL) {
+        sol_cmd_draw_rounded_rect(cmds, r, rad, thk, col);
+    } else {
+        sol_draw_rounded_rect_aa(surf, r, rad, thk, col);
+    }
+}
+
+SOL_PRIVATE void sol__ui_emit_text(sol_surface_t *surf, sol_cmd_list_t *cmds, sol_font_t *f,
+                                   sol_rect_t box, const char *txt, size_t len,
+                                   const sol_text_style_t *st, sol_text_align_t align,
+                                   sol_text_valign_t valign, sol_text_wrap_t wrap) {
+    if (cmds != NULL) {
+        sol_text_record_box(cmds, f, box, txt, len, st, align, valign, wrap);
+    } else {
+        sol_text_draw_box(surf, f, box, txt, len, st, align, valign, wrap);
+    }
+}
+
+SOL_PRIVATE void sol__ui_emit_widget_self(const sol_ui_ctx_t *ctx, const sol_widget_t *w,
+                                          sol_surface_t *surf, sol_cmd_list_t *cmds) {
     sol_rect_t r = w->node.rect;
     sol_font_t *f = sol__ui_font(ctx, w);
     int32_t rad = sol__ui_radius(ctx, w);
@@ -16096,19 +16327,23 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         sol_color_t bg = (w->bg_color != 0u) ? w->bg_color : th->panel_bg;
         sol_color_t brd = (w->border_color != 0u) ? w->border_color : th->panel_border;
         if (w->has_shadow) {
-            sol_draw_box_shadow(surf, r, rad, 0, 8, 18, 0, th->shadow);
+            sol__ui_emit_box_shadow(surf, cmds, r, rad, 0, 8, 18, th->shadow);
         }
         if (w->blur_radius > 0) {
-            sol_blur_rounded_rect(surf, r, rad, w->blur_radius);
+            if (cmds != NULL) {
+                sol_cmd_blur_rounded(cmds, r, rad, w->blur_radius);
+            } else {
+                sol_blur_rounded_rect(surf, r, rad, w->blur_radius);
+            }
             if (w->bg_color == 0u && SOL_COLOR_A(bg) > 180u) {
                 bg = sol_color_with_alpha(bg, 175u);
             }
         }
         if (SOL_COLOR_A(bg) > 0u) {
-            sol_fill_rounded_rect_aa(surf, r, rad, bg);
+            sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(rad, rad, rad, rad), bg);
         }
         if (w->border_px > 0 && SOL_COLOR_A(brd) > 0u) {
-            sol_draw_rounded_rect_aa(surf, r, rad, w->border_px, brd);
+            sol__ui_emit_draw_rrect(surf, cmds, r, rad, w->border_px, brd);
         }
         if (w->kind == SOL_WIDGET_SCROLL && w->content_h > w->node.content_rect.h &&
             w->node.content_rect.h > 8) {
@@ -16118,9 +16353,10 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
             int32_t thumb_h = SOL_MAX(20, (int32_t)(((int64_t)cr.h * cr.h) / w->content_h));
             int32_t thumb_y =
                 cr.y + (int32_t)(((int64_t)(cr.h - thumb_h) * w->scroll_y) / SOL_MAX(1, max_s));
-            sol_fill_rounded_rect_aa(surf, SOL_RECT(sb_x, cr.y, 4, cr.h), 2,
-                                     SOL_ARGB(50, 255, 255, 255));
-            sol_fill_rounded_rect_aa(surf, SOL_RECT(sb_x, thumb_y, 4, thumb_h), 2, th->accent);
+            sol__ui_emit_fill_rrect(surf, cmds, SOL_RECT(sb_x, cr.y, 4, cr.h),
+                                    SOL_CORNERS(2, 2, 2, 2), SOL_ARGB(50, 255, 255, 255));
+            sol__ui_emit_fill_rrect(surf, cmds, SOL_RECT(sb_x, thumb_y, 4, thumb_h),
+                                    SOL_CORNERS(2, 2, 2, 2), th->accent);
         }
         break;
     }
@@ -16133,38 +16369,61 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         sol_rect_t close_r = SOL_RECT(r.x + r.w - 26, r.y + 7, 18, 18);
 
         if (w->has_shadow) {
-            sol_draw_box_shadow(surf, r, rad, 0, 10, 22, 0, th->shadow);
+            sol__ui_emit_box_shadow(surf, cmds, r, rad, 0, 10, 22, th->shadow);
         }
         if (w->blur_radius > 0) {
-            sol_blur_rounded_rect(surf, r, rad, w->blur_radius);
+            if (cmds != NULL) {
+                sol_cmd_blur_rounded(cmds, r, rad, w->blur_radius);
+            } else {
+                sol_blur_rounded_rect(surf, r, rad, w->blur_radius);
+            }
         }
-        sol_fill_rounded_rect_aa(surf, r, rad, bg);
-        sol_fill_rounded_rect_ex_aa(surf, title_r, SOL_CORNERS(rad, rad, 0, 0),
-                                    SOL_ARGB(60, 255, 255, 255));
-        sol_draw_hline(surf, r.x + 1, r.y + title_r.h, r.w - 2, SOL_ARGB(45, 255, 255, 255));
-        sol_draw_rounded_rect_aa(surf, r, rad, 1, w->focused ? th->accent : brd);
+        sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(rad, rad, rad, rad), bg);
+        sol__ui_emit_fill_rrect(surf, cmds, title_r, SOL_CORNERS(rad, rad, 0, 0),
+                                SOL_ARGB(60, 255, 255, 255));
+        if (cmds != NULL) {
+            sol_cmd_fill_rect(cmds, SOL_RECT(r.x + 1, r.y + title_r.h, r.w - 2, 1),
+                              SOL_ARGB(45, 255, 255, 255));
+        } else {
+            sol_draw_hline(surf, r.x + 1, r.y + title_r.h, r.w - 2, SOL_ARGB(45, 255, 255, 255));
+        }
+        sol__ui_emit_draw_rrect(surf, cmds, r, rad, 1, w->focused ? th->accent : brd);
 
-        /* Close button */
-        sol_fill_circle_aa(surf, close_r.x + 9, close_r.y + 9, 7, SOL_RGB(230, 80, 95));
-        sol_draw_line_aa(surf, close_r.x + 6, close_r.y + 6, close_r.x + 12, close_r.y + 12,
-                         SOL_COLOR_WHITE);
-        sol_draw_line_aa(surf, close_r.x + 12, close_r.y + 6, close_r.x + 6, close_r.y + 12,
-                         SOL_COLOR_WHITE);
+        if (cmds != NULL) {
+            sol_cmd_fill_circle(cmds, close_r.x + 9, close_r.y + 9, 7, SOL_RGB(230, 80, 95));
+            sol_cmd_draw_line_aa(cmds, close_r.x + 6, close_r.y + 6, close_r.x + 12, close_r.y + 12,
+                                 1, SOL_COLOR_WHITE);
+            sol_cmd_draw_line_aa(cmds, close_r.x + 12, close_r.y + 6, close_r.x + 6, close_r.y + 12,
+                                 1, SOL_COLOR_WHITE);
+        } else {
+            sol_fill_circle_aa(surf, close_r.x + 9, close_r.y + 9, 7, SOL_RGB(230, 80, 95));
+            sol_draw_line_aa(surf, close_r.x + 6, close_r.y + 6, close_r.x + 12, close_r.y + 12,
+                             SOL_COLOR_WHITE);
+            sol_draw_line_aa(surf, close_r.x + 12, close_r.y + 6, close_r.x + 6, close_r.y + 12,
+                             SOL_COLOR_WHITE);
+        }
 
         if (f != NULL && w->text != NULL) {
             sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
             st.px_height = px;
             st.flags = SOL_TEXT_BOLD | SOL_TEXT_ELLIPSIS;
-            sol_text_draw_box(surf, f, SOL_RECT(r.x + 12, r.y + 2, r.w - 46, title_r.h - 4),
+            sol__ui_emit_text(surf, cmds, f, SOL_RECT(r.x + 12, r.y + 2, r.w - 46, title_r.h - 4),
                               w->text, (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE,
                               SOL_WRAP_NONE);
         }
         if (w->resizable) {
             sol_color_t grip = SOL_ARGB(140, 255, 255, 255);
-            sol_draw_line_aa(surf, r.x + r.w - 11, r.y + r.h - 4, r.x + r.w - 4, r.y + r.h - 11,
-                             grip);
-            sol_draw_line_aa(surf, r.x + r.w - 7, r.y + r.h - 4, r.x + r.w - 4, r.y + r.h - 7,
-                             grip);
+            if (cmds != NULL) {
+                sol_cmd_draw_line_aa(cmds, r.x + r.w - 11, r.y + r.h - 4, r.x + r.w - 4,
+                                     r.y + r.h - 11, 1, grip);
+                sol_cmd_draw_line_aa(cmds, r.x + r.w - 7, r.y + r.h - 4, r.x + r.w - 4,
+                                     r.y + r.h - 7, 1, grip);
+            } else {
+                sol_draw_line_aa(surf, r.x + r.w - 11, r.y + r.h - 4, r.x + r.w - 4, r.y + r.h - 11,
+                                 grip);
+                sol_draw_line_aa(surf, r.x + r.w - 7, r.y + r.h - 4, r.x + r.w - 4, r.y + r.h - 7,
+                                 grip);
+            }
         }
         break;
     }
@@ -16174,8 +16433,8 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
             sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
             st.px_height = px;
             st.flags = w->text_flags;
-            sol_text_draw_box(surf, f, r, w->text, (size_t)-1, &st, w->text_align, SOL_VALIGN_TOP,
-                              w->text_wrap);
+            sol__ui_emit_text(surf, cmds, f, r, w->text, (size_t)-1, &st, w->text_align,
+                              SOL_VALIGN_TOP, w->text_wrap);
         }
         break;
 
@@ -16191,15 +16450,15 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         if (w->disabled) {
             bg = sol_color_with_alpha(bg, 110u);
         }
-        sol_fill_rounded_rect_aa(surf, r, rad, bg);
-        sol_draw_rounded_rect_aa(surf, r, rad, 1,
-                                 w->focused ? th->accent : SOL_ARGB(60, 255, 255, 255));
+        sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(rad, rad, rad, rad), bg);
+        sol__ui_emit_draw_rrect(surf, cmds, r, rad, 1,
+                                w->focused ? th->accent : SOL_ARGB(60, 255, 255, 255));
         if (f != NULL && w->text != NULL) {
             sol_text_style_t st = sol_text_style_default(
                 w->text_color ? w->text_color : (w->primary ? SOL_COLOR_WHITE : th->text));
             st.px_height = px;
             st.flags = w->text_flags | SOL_TEXT_ELLIPSIS;
-            sol_text_draw_box(surf, f, SOL_RECT(r.x + 8, r.y + 2, r.w - 16, r.h - 4), w->text,
+            sol__ui_emit_text(surf, cmds, f, SOL_RECT(r.x + 8, r.y + 2, r.w - 16, r.h - 4), w->text,
                               (size_t)-1, &st, w->text_align, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
         }
         break;
@@ -16208,20 +16467,26 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
     case SOL_WIDGET_CHECKBOX: {
         sol_rect_t box = SOL_RECT(r.x, r.y + (r.h - 20) / 2, 20, 20);
         sol_color_t fill = sol_color_lerp(th->input_bg, th->accent, w->anim_t);
-        sol_fill_rounded_rect_aa(surf, box, 5, fill);
-        sol_draw_rounded_rect_aa(surf, box, 5, 1, w->hovered ? th->accent_hover : th->panel_border);
+        sol__ui_emit_fill_rrect(surf, cmds, box, SOL_CORNERS(5, 5, 5, 5), fill);
+        sol__ui_emit_draw_rrect(surf, cmds, box, 5, 1,
+                                w->hovered ? th->accent_hover : th->panel_border);
         if (w->anim_t > 64u) {
             sol_color_t ck = sol_color_with_alpha(SOL_COLOR_WHITE, w->anim_t);
-            sol_draw_line_thick_aa(surf, box.x + 4, box.y + 10, box.x + 8, box.y + 14, 2,
-                                   SOL_CAP_ROUND, ck);
-            sol_draw_line_thick_aa(surf, box.x + 8, box.y + 14, box.x + 15, box.y + 6, 2,
-                                   SOL_CAP_ROUND, ck);
+            if (cmds != NULL) {
+                sol_cmd_draw_line_aa(cmds, box.x + 4, box.y + 10, box.x + 8, box.y + 14, 2, ck);
+                sol_cmd_draw_line_aa(cmds, box.x + 8, box.y + 14, box.x + 15, box.y + 6, 2, ck);
+            } else {
+                sol_draw_line_thick_aa(surf, box.x + 4, box.y + 10, box.x + 8, box.y + 14, 2,
+                                       SOL_CAP_ROUND, ck);
+                sol_draw_line_thick_aa(surf, box.x + 8, box.y + 14, box.x + 15, box.y + 6, 2,
+                                       SOL_CAP_ROUND, ck);
+            }
         }
         if (f != NULL && w->text != NULL) {
             sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
             st.px_height = px;
-            sol_text_draw_box(surf, f, SOL_RECT(r.x + 28, r.y, r.w - 28, r.h), w->text, (size_t)-1,
-                              &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+            sol__ui_emit_text(surf, cmds, f, SOL_RECT(r.x + 28, r.y, r.w - 28, r.h), w->text,
+                              (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
         }
         break;
     }
@@ -16230,15 +16495,19 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         sol_rect_t track = SOL_RECT(r.x, r.y + (r.h - 22) / 2, 40, 22);
         sol_color_t fill = sol_color_lerp(th->widget_bg, th->accent, w->anim_t);
         int32_t knob_x = track.x + 11 + ((int32_t)w->anim_t * 18) / 255;
-        sol_fill_rounded_rect_aa(surf, track, 11, fill);
-        sol_draw_rounded_rect_aa(surf, track, 11, 1,
-                                 w->hovered ? th->accent_hover : SOL_ARGB(60, 255, 255, 255));
-        sol_fill_circle_aa(surf, knob_x, track.y + 11, 8, SOL_COLOR_WHITE);
+        sol__ui_emit_fill_rrect(surf, cmds, track, SOL_CORNERS(11, 11, 11, 11), fill);
+        sol__ui_emit_draw_rrect(surf, cmds, track, 11, 1,
+                                w->hovered ? th->accent_hover : SOL_ARGB(60, 255, 255, 255));
+        if (cmds != NULL) {
+            sol_cmd_fill_circle(cmds, knob_x, track.y + 11, 8, SOL_COLOR_WHITE);
+        } else {
+            sol_fill_circle_aa(surf, knob_x, track.y + 11, 8, SOL_COLOR_WHITE);
+        }
         if (f != NULL && w->text != NULL) {
             sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
             st.px_height = px;
-            sol_text_draw_box(surf, f, SOL_RECT(r.x + 48, r.y, r.w - 48, r.h), w->text, (size_t)-1,
-                              &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+            sol__ui_emit_text(surf, cmds, f, SOL_RECT(r.x + 48, r.y, r.w - 48, r.h), w->text,
+                              (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
         }
         break;
     }
@@ -16249,12 +16518,18 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         int64_t span = (int64_t)w->max_val - (int64_t)w->min_val;
         int32_t fill_w = (span > 0) ? (int32_t)(((int64_t)(w->value - w->min_val) * tw) / span) : 0;
         int32_t cy = r.y + r.h / 2;
-        sol_fill_rounded_rect_aa(surf, SOL_RECT(r.x + pad, cy - 3, tw, 6), 3, th->widget_bg);
+        sol_color_t kcol = (w->hovered || w->pressed) ? th->accent_hover : SOL_COLOR_WHITE;
+        sol__ui_emit_fill_rrect(surf, cmds, SOL_RECT(r.x + pad, cy - 3, tw, 6),
+                                SOL_CORNERS(3, 3, 3, 3), th->widget_bg);
         if (fill_w > 0) {
-            sol_fill_rounded_rect_aa(surf, SOL_RECT(r.x + pad, cy - 3, fill_w, 6), 3, th->accent);
+            sol__ui_emit_fill_rrect(surf, cmds, SOL_RECT(r.x + pad, cy - 3, fill_w, 6),
+                                    SOL_CORNERS(3, 3, 3, 3), th->accent);
         }
-        sol_fill_circle_aa(surf, r.x + pad + fill_w, cy, w->pressed ? 9 : 8,
-                           w->hovered || w->pressed ? th->accent_hover : SOL_COLOR_WHITE);
+        if (cmds != NULL) {
+            sol_cmd_fill_circle(cmds, r.x + pad + fill_w, cy, w->pressed ? 9 : 8, kcol);
+        } else {
+            sol_fill_circle_aa(surf, r.x + pad + fill_w, cy, w->pressed ? 9 : 8, kcol);
+        }
         break;
     }
 
@@ -16263,20 +16538,23 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         int32_t fill_w =
             (span > 0) ? (int32_t)(((int64_t)(w->value - w->min_val) * r.w) / span) : 0;
         int32_t p_rad = SOL_MIN(rad, r.h / 2);
-        sol_fill_rounded_rect_aa(surf, r, p_rad, th->input_bg);
+        sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(p_rad, p_rad, p_rad, p_rad),
+                                th->input_bg);
         if (fill_w > 0) {
-            sol_fill_rounded_rect_aa(surf, SOL_RECT(r.x, r.y, fill_w, r.h), p_rad,
-                                     w->bg_color ? w->bg_color : th->accent);
+            sol__ui_emit_fill_rrect(surf, cmds, SOL_RECT(r.x, r.y, fill_w, r.h),
+                                    SOL_CORNERS(p_rad, p_rad, p_rad, p_rad),
+                                    w->bg_color ? w->bg_color : th->accent);
         }
-        sol_draw_rounded_rect_aa(surf, r, p_rad, 1, SOL_ARGB(55, 255, 255, 255));
+        sol__ui_emit_draw_rrect(surf, cmds, r, p_rad, 1, SOL_ARGB(55, 255, 255, 255));
         break;
     }
 
     case SOL_WIDGET_TEXT_INPUT: {
-        sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color ? w->bg_color : th->input_bg);
-        sol_draw_rounded_rect_aa(surf, r, rad, w->focused ? 2 : 1,
-                                 w->focused ? th->accent
-                                            : (w->hovered ? th->accent_hover : th->panel_border));
+        sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(rad, rad, rad, rad),
+                                w->bg_color ? w->bg_color : th->input_bg);
+        sol__ui_emit_draw_rrect(surf, cmds, r, rad, w->focused ? 2 : 1,
+                                w->focused ? th->accent
+                                           : (w->hovered ? th->accent_hover : th->panel_border));
         if (f != NULL) {
             sol_rect_t inner =
                 SOL_RECT(r.x + 8, r.y + 4, SOL_MAX(1, r.w - 16), SOL_MAX(1, r.h - 8));
@@ -16291,47 +16569,67 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
                 st.sel_end = SOL_MAX(w->sel_anchor, w->sel_active);
                 sol_text_measure(f, w->input_buf, w->input_len, &st, 0, SOL_WRAP_NONE, &m);
                 ty = inner.y + (inner.h - m.height) / 2;
-                sol_text_draw_box(surf, f, SOL_RECT(inner.x, ty, inner.w, inner.h), w->input_buf,
-                                  w->input_len, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
+                sol__ui_emit_text(surf, cmds, f, SOL_RECT(inner.x, ty, inner.w, inner.h),
+                                  w->input_buf, w->input_len, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP,
+                                  SOL_WRAP_NONE);
                 if (w->focused && (((ctx->now_ms / 450u) & 1u) == 0u)) {
                     sol_rect_t cr = sol_text_cursor_rect(f, w->input_buf, w->input_len, &st,
                                                          inner.w, SOL_WRAP_NONE, w->cursor_byte);
-                    sol_fill_rect(surf, SOL_RECT(inner.x + cr.x, ty + cr.y, 2, cr.h), th->accent);
+                    sol_rect_t caret_r = SOL_RECT(inner.x + cr.x, ty + cr.y, 2, cr.h);
+                    if (cmds != NULL) {
+                        sol_cmd_fill_rect(cmds, caret_r, th->accent);
+                    } else {
+                        sol_fill_rect(surf, caret_r, th->accent);
+                    }
                 }
             } else {
                 if (w->placeholder != NULL) {
                     sol_text_style_t st = sol_text_style_default(th->text_muted);
                     st.px_height = px;
-                    sol_text_draw_box(surf, f, inner, w->placeholder, (size_t)-1, &st,
+                    sol__ui_emit_text(surf, cmds, f, inner, w->placeholder, (size_t)-1, &st,
                                       SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
                 }
                 if (w->focused && (((ctx->now_ms / 450u) & 1u) == 0u)) {
-                    sol_fill_rect(surf, SOL_RECT(inner.x, inner.y + 2, 2, SOL_MAX(8, inner.h - 4)),
-                                  th->accent);
+                    sol_rect_t caret_r = SOL_RECT(inner.x, inner.y + 2, 2, SOL_MAX(8, inner.h - 4));
+                    if (cmds != NULL) {
+                        sol_cmd_fill_rect(cmds, caret_r, th->accent);
+                    } else {
+                        sol_fill_rect(surf, caret_r, th->accent);
+                    }
                 }
             }
         }
         break;
     }
 
-    case SOL_WIDGET_SEPARATOR:
-        sol_draw_hline(surf, r.x, r.y + r.h / 2, r.w,
-                       w->border_color ? w->border_color : th->panel_border);
+    case SOL_WIDGET_SEPARATOR: {
+        sol_color_t sc = w->border_color ? w->border_color : th->panel_border;
+        if (cmds != NULL) {
+            sol_cmd_fill_rect(cmds, SOL_RECT(r.x, r.y + r.h / 2, r.w, 1), sc);
+        } else {
+            sol_draw_hline(surf, r.x, r.y + r.h / 2, r.w, sc);
+        }
         break;
+    }
 
     case SOL_WIDGET_WORKSPACES: {
         int32_t cnt = (w->ws_count > 0) ? w->ws_count : 1;
         int32_t k;
-        sol_fill_rounded_rect_aa(surf, r, 14, w->bg_color ? w->bg_color : th->input_bg);
-        sol_draw_rounded_rect_aa(surf, r, 14, 1, th->panel_border);
+        sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(14, 14, 14, 14),
+                                w->bg_color ? w->bg_color : th->input_bg);
+        sol__ui_emit_draw_rrect(surf, cmds, r, 14, 1, th->panel_border);
         for (k = 0; k < cnt; ++k) {
             sol_rect_t pill = SOL_RECT(r.x + 4 + k * 24, r.y + 3, 22, 22);
             bool active_w = (k == w->active_ws);
             bool occ = (w->occupied_mask & (1u << (uint32_t)k)) != 0u;
             if (active_w) {
-                sol_fill_rounded_rect_aa(surf, pill, 10, th->accent);
+                sol__ui_emit_fill_rrect(surf, cmds, pill, SOL_CORNERS(10, 10, 10, 10), th->accent);
             } else if (occ) {
-                sol_fill_circle_aa(surf, pill.x + 11, pill.y + 18, 2, th->text_muted);
+                if (cmds != NULL) {
+                    sol_cmd_fill_circle(cmds, pill.x + 11, pill.y + 18, 2, th->text_muted);
+                } else {
+                    sol_fill_circle_aa(surf, pill.x + 11, pill.y + 18, 2, th->text_muted);
+                }
             }
             if (f != NULL) {
                 char num_s[4];
@@ -16340,7 +16638,7 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
                 num_s[0] = (char)('1' + (k % 9));
                 num_s[1] = '\0';
                 st.px_height = 13;
-                sol_text_draw_box(surf, f, pill, num_s, 1u, &st, SOL_ALIGN_CENTER,
+                sol__ui_emit_text(surf, cmds, f, pill, num_s, 1u, &st, SOL_ALIGN_CENTER,
                                   SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
             }
         }
@@ -16351,37 +16649,61 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         sol_color_t bg =
             w->pressed ? th->widget_press : (w->hovered ? th->widget_hover : SOL_ARGB(0, 0, 0, 0));
         if (SOL_COLOR_A(bg) > 0u) {
-            sol_fill_rounded_rect_aa(surf, r, 6, bg);
+            sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(6, 6, 6, 6), bg);
         }
         if (w->icon != NULL) {
-            sol_blit_scaled(surf, SOL_RECT(r.x + 4, r.y + 4, r.w - 8, r.h - 8), w->icon,
-                            SOL_RECT(0, 0, w->icon->width, w->icon->height), true,
-                            SOL_BLEND_SRC_OVER);
+            sol_rect_t ir = SOL_RECT(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
+            sol_rect_t sr = SOL_RECT(0, 0, w->icon->width, w->icon->height);
+            if (cmds != NULL) {
+                sol_cmd_blit(cmds, ir, w->icon, sr, SOL_COLOR_WHITE, true, SOL_BLEND_SRC_OVER,
+                             (uint64_t)(uintptr_t)w->icon->pixels);
+            } else {
+                sol_blit_scaled(surf, ir, w->icon, sr, true, SOL_BLEND_SRC_OVER);
+            }
         } else {
-            sol_fill_circle_aa(surf, r.x + r.w / 2, r.y + r.h / 2, 6,
-                               w->text_color ? w->text_color : th->text_muted);
+            sol_color_t ic = w->text_color ? w->text_color : th->text_muted;
+            if (cmds != NULL) {
+                sol_cmd_fill_circle(cmds, r.x + r.w / 2, r.y + r.h / 2, 6, ic);
+            } else {
+                sol_fill_circle_aa(surf, r.x + r.w / 2, r.y + r.h / 2, 6, ic);
+            }
         }
         if (SOL_COLOR_A(w->badge_color) > 0u) {
-            sol_fill_circle_aa(surf, r.x + r.w - 5, r.y + r.h - 5, 3, w->badge_color);
+            if (cmds != NULL) {
+                sol_cmd_fill_circle(cmds, r.x + r.w - 5, r.y + r.h - 5, 3, w->badge_color);
+            } else {
+                sol_fill_circle_aa(surf, r.x + r.w - 5, r.y + r.h - 5, 3, w->badge_color);
+            }
         }
         break;
     }
+
     case SOL_WIDGET_RADIO: {
         int32_t cx = r.x + 10;
         int32_t cy = r.y + r.h / 2;
         sol_color_t brd =
             w->checked ? th->accent : (w->hovered ? th->accent_hover : th->panel_border);
-        sol_fill_circle_aa(surf, cx, cy, 9, th->input_bg);
-        sol_draw_circle_aa(surf, cx, cy, 9, 2, brd);
+        if (cmds != NULL) {
+            sol_cmd_fill_circle(cmds, cx, cy, 9, th->input_bg);
+            sol_cmd_draw_circle(cmds, cx, cy, 9, 2, brd);
+        } else {
+            sol_fill_circle_aa(surf, cx, cy, 9, th->input_bg);
+            sol_draw_circle_aa(surf, cx, cy, 9, 2, brd);
+        }
         if (w->anim_t > 24u) {
             int32_t dot_r = 2 + ((int32_t)w->anim_t * 3) / 255;
-            sol_fill_circle_aa(surf, cx, cy, dot_r, sol_color_with_alpha(th->accent, w->anim_t));
+            sol_color_t dc = sol_color_with_alpha(th->accent, w->anim_t);
+            if (cmds != NULL) {
+                sol_cmd_fill_circle(cmds, cx, cy, dot_r, dc);
+            } else {
+                sol_fill_circle_aa(surf, cx, cy, dot_r, dc);
+            }
         }
         if (f != NULL && w->text != NULL) {
             sol_text_style_t st = sol_text_style_default(w->text_color ? w->text_color : th->text);
             st.px_height = px;
-            sol_text_draw_box(surf, f, SOL_RECT(r.x + 28, r.y, r.w - 28, r.h), w->text, (size_t)-1,
-                              &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+            sol__ui_emit_text(surf, cmds, f, SOL_RECT(r.x + 28, r.y, r.w - 28, r.h), w->text,
+                              (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
         }
         break;
     }
@@ -16390,30 +16712,34 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
         int32_t cnt = (w->tab_count > 0) ? w->tab_count : 1;
         int32_t tab_w = SOL_MAX(1, (r.w - 4) / cnt);
         int32_t k;
-        sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color ? w->bg_color : th->input_bg);
-        sol_draw_rounded_rect_aa(surf, r, rad, 1, th->panel_border);
+        sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(rad, rad, rad, rad),
+                                w->bg_color ? w->bg_color : th->input_bg);
+        sol__ui_emit_draw_rrect(surf, cmds, r, rad, 1, th->panel_border);
         for (k = 0; k < cnt; ++k) {
             sol_rect_t tr = SOL_RECT(r.x + 2 + k * tab_w, r.y + 2, tab_w - 2, r.h - 4);
             bool act_t = (k == w->active_tab);
             if (act_t) {
-                sol_fill_rounded_rect_aa(surf, tr, SOL_MAX(2, rad - 2), th->accent);
+                int32_t tr_rad = SOL_MAX(2, rad - 2);
+                sol__ui_emit_fill_rrect(surf, cmds, tr, SOL_CORNERS(tr_rad, tr_rad, tr_rad, tr_rad),
+                                        th->accent);
             }
             if (f != NULL && w->tab_labels != NULL && w->tab_labels[k] != NULL) {
                 sol_text_style_t st =
                     sol_text_style_default(act_t ? SOL_COLOR_WHITE : th->text_muted);
                 st.px_height = px;
                 st.flags = (act_t ? SOL_TEXT_BOLD : 0u) | SOL_TEXT_ELLIPSIS;
-                sol_text_draw_box(surf, f, tr, w->tab_labels[k], (size_t)-1, &st, SOL_ALIGN_CENTER,
-                                  SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+                sol__ui_emit_text(surf, cmds, f, tr, w->tab_labels[k], (size_t)-1, &st,
+                                  SOL_ALIGN_CENTER, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
             }
         }
         break;
     }
+
     case SOL_WIDGET_CANVAS: {
         if (SOL_COLOR_A(w->bg_color) > 0u) {
-            sol_fill_rounded_rect_aa(surf, r, rad, w->bg_color);
+            sol__ui_emit_fill_rrect(surf, cmds, r, SOL_CORNERS(rad, rad, rad, rad), w->bg_color);
         }
-        if (w->on_draw != NULL) {
+        if (surf != NULL && w->on_draw != NULL) {
             sol_rect_t prev_clip = surf->clip;
             sol_rect_t inner = (w->node.content_rect.w > 0 && w->node.content_rect.h > 0)
                                    ? w->node.content_rect
@@ -16425,7 +16751,7 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
             surf->clip = prev_clip;
         }
         if (w->border_px > 0 && SOL_COLOR_A(w->border_color) > 0u) {
-            sol_draw_rounded_rect_aa(surf, r, rad, w->border_px, w->border_color);
+            sol__ui_emit_draw_rrect(surf, cmds, r, rad, w->border_px, w->border_color);
         }
         break;
     }
@@ -16433,8 +16759,9 @@ SOL_PRIVATE void sol__ui_draw_widget_self(const sol_ui_ctx_t *ctx, const sol_wid
 }
 
 SOL_PRIVATE void sol__ui_render_normal(const sol_ui_ctx_t *ctx, const sol_widget_t *w,
-                                       sol_surface_t *surf, sol_clip_stack_t *clips,
-                                       bool allow_self_floating, int depth) {
+                                       sol_surface_t *surf, sol_cmd_list_t *cmds,
+                                       sol_clip_stack_t *clips, bool allow_self_floating,
+                                       int depth) {
     sol_node_t *ch;
     bool clipped = false;
     sol_rect_t vis;
@@ -16453,27 +16780,34 @@ SOL_PRIVATE void sol__ui_render_normal(const sol_ui_ctx_t *ctx, const sol_widget
         return;
     }
 
-    sol__ui_draw_widget_self(ctx, w, surf);
+    sol__ui_emit_widget_self(ctx, w, (cmds != NULL) ? NULL : surf, cmds);
 
     if (w->kind == SOL_WIDGET_SCROLL || w->kind == SOL_WIDGET_WINDOW ||
         w->kind == SOL_WIDGET_MODAL) {
         sol_rect_t c_rect = (w->kind == SOL_WIDGET_SCROLL) ? w->node.content_rect : w->node.rect;
         if (sol_push_clip(surf, clips, c_rect) == SOL_OK) {
             clipped = true;
+            if (cmds != NULL) {
+                sol_cmd_set_clip(cmds, surf->clip);
+            }
         }
     }
 
     for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
-        sol__ui_render_normal(ctx, (const sol_widget_t *)ch, surf, clips, false, depth + 1);
+        sol__ui_render_normal(ctx, (const sol_widget_t *)ch, surf, cmds, clips, false, depth + 1);
     }
 
     if (clipped) {
         sol_pop_clip(surf, clips);
+        if (cmds != NULL) {
+            sol_cmd_set_clip(cmds, surf->clip);
+        }
     }
 }
 
 SOL_PRIVATE void sol__ui_render_floating(const sol_ui_ctx_t *ctx, const sol_widget_t *w,
-                                         sol_surface_t *surf, sol_clip_stack_t *clips, int depth) {
+                                         sol_surface_t *surf, sol_cmd_list_t *cmds,
+                                         sol_clip_stack_t *clips, int depth) {
     sol_node_t *ch;
     if (w == NULL || w->node.style.hidden ||
         ((w->kind == SOL_WIDGET_WINDOW || w->kind == SOL_WIDGET_MODAL) && w->closed) ||
@@ -16482,31 +16816,37 @@ SOL_PRIVATE void sol__ui_render_floating(const sol_ui_ctx_t *ctx, const sol_widg
     }
     if (w->node.style.floating) {
         if (w->kind == SOL_WIDGET_MODAL) {
-            sol_fill_rect(surf, ctx->root_bounds, SOL_ARGB(145, 8, 10, 18));
+            if (cmds != NULL) {
+                sol_cmd_fill_rect(cmds, ctx->root_bounds, SOL_ARGB(145, 8, 10, 18));
+            } else {
+                sol_fill_rect(surf, ctx->root_bounds, SOL_ARGB(145, 8, 10, 18));
+            }
         }
-        sol__ui_render_normal(ctx, w, surf, clips, true, depth);
+        sol__ui_render_normal(ctx, w, surf, cmds, clips, true, depth);
     }
     for (ch = w->node.first_child; ch != NULL; ch = ch->next_sibling) {
-        sol__ui_render_floating(ctx, (const sol_widget_t *)ch, surf, clips, depth + 1);
+        sol__ui_render_floating(ctx, (const sol_widget_t *)ch, surf, cmds, clips, depth + 1);
     }
 }
 
-void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf) {
+SOL_PRIVATE void sol__ui_emit_all(const sol_ui_ctx_t *ctx, const sol_widget_t *root,
+                                  sol_surface_t *surf, sol_cmd_list_t *cmds, sol_rect_t bounds) {
     sol_clip_stack_t clips;
-    if (ctx == NULL || root == NULL || surf == NULL || surf->pixels == NULL) {
-        return;
-    }
     sol_clip_stack_init(&clips);
-    sol__ui_render_normal(ctx, root, surf, &clips, false, 0);
+
+    sol__ui_render_normal(ctx, root, surf, cmds, &clips, false, 0);
 
     if (ctx->snap_zone != 0) {
-        sol_fill_rounded_rect_aa(surf, ctx->snap_preview_rect, ctx->theme.radius,
-                                 sol_color_with_alpha(ctx->theme.accent, 65u));
-        sol_draw_rounded_rect_aa(surf, ctx->snap_preview_rect, ctx->theme.radius, 2,
-                                 ctx->theme.accent);
+        sol_color_t sc = sol_color_with_alpha(ctx->theme.accent, 65u);
+        sol__ui_emit_fill_rrect(
+            (cmds != NULL) ? NULL : surf, cmds, ctx->snap_preview_rect,
+            SOL_CORNERS(ctx->theme.radius, ctx->theme.radius, ctx->theme.radius, ctx->theme.radius),
+            sc);
+        sol__ui_emit_draw_rrect((cmds != NULL) ? NULL : surf, cmds, ctx->snap_preview_rect,
+                                ctx->theme.radius, 2, ctx->theme.accent);
     }
 
-    sol__ui_render_floating(ctx, root, surf, &clips, 0);
+    sol__ui_render_floating(ctx, root, surf, cmds, &clips, 0);
 
     if (ctx->hot != NULL && ctx->hot->tooltip != NULL &&
         (ctx->now_ms - ctx->hover_since_ms) >= 450u) {
@@ -16519,22 +16859,408 @@ void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surfac
             sol_text_measure(tf, ctx->hot->tooltip, (size_t)-1, &st, 0, SOL_WRAP_NONE, &m);
             tip = SOL_RECT(ctx->prev_mouse_x + 12, ctx->prev_mouse_y + 18, m.width + 16,
                            m.height + 10);
-            if (tip.x + tip.w > surf->width - 4) {
-                tip.x = surf->width - 4 - tip.w;
+            if (tip.x + tip.w > bounds.x + bounds.w - 4) {
+                tip.x = bounds.x + bounds.w - 4 - tip.w;
             }
-            if (tip.y + tip.h > surf->height - 4) {
+            if (tip.y + tip.h > bounds.y + bounds.h - 4) {
                 tip.y = ctx->prev_mouse_y - tip.h - 6;
             }
-            sol_draw_box_shadow(surf, tip, 6, 0, 4, 8, 0, ctx->theme.shadow);
-            sol_fill_rounded_rect_aa(surf, tip, 6, ctx->theme.panel_bg);
-            sol_draw_rounded_rect_aa(surf, tip, 6, 1, ctx->theme.panel_border);
-            sol_text_draw_box(surf, tf, SOL_RECT(tip.x + 8, tip.y + 5, m.width + 4, m.height),
+            sol__ui_emit_box_shadow((cmds != NULL) ? NULL : surf, cmds, tip, 6, 0, 4, 8,
+                                    ctx->theme.shadow);
+            sol__ui_emit_fill_rrect((cmds != NULL) ? NULL : surf, cmds, tip,
+                                    SOL_CORNERS(6, 6, 6, 6), ctx->theme.panel_bg);
+            sol__ui_emit_draw_rrect((cmds != NULL) ? NULL : surf, cmds, tip, 6, 1,
+                                    ctx->theme.panel_border);
+            sol__ui_emit_text((cmds != NULL) ? NULL : surf, cmds, tf,
+                              SOL_RECT(tip.x + 8, tip.y + 5, m.width + 4, m.height),
                               ctx->hot->tooltip, (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP,
                               SOL_WRAP_NONE);
         }
     }
 }
+
+void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surface_t *surf) {
+    if (ctx == NULL || root == NULL || surf == NULL || surf->pixels == NULL) {
+        return;
+    }
+    sol__ui_emit_all(ctx, root, surf, NULL, SOL_RECT(0, 0, surf->width, surf->height));
+}
+
+void sol_ui_record(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_cmd_list_t *cmds) {
+    sol_surface_t clip_tracker;
+    sol_rect_t bounds;
+    if (ctx == NULL || root == NULL || cmds == NULL) {
+        return;
+    }
+    bounds =
+        (ctx->root_bounds.w > 0 && ctx->root_bounds.h > 0) ? ctx->root_bounds : root->node.rect;
+    SOL_MEMSET(&clip_tracker, 0, sizeof(clip_tracker));
+    clip_tracker.width = bounds.x + bounds.w;
+    clip_tracker.height = bounds.y + bounds.h;
+    clip_tracker.clip = bounds;
+    sol_cmd_set_clip(cmds, bounds);
+    sol__ui_emit_all(ctx, root, &clip_tracker, cmds, bounds);
+}
 /* === END sol_ui.c === */
+
+/* === BEGIN sol_cmd.c === */
+
+sol_status_t sol_cmd_list_init_fixed(sol_cmd_list_t *list, sol_cmd_t *backing, size_t capacity) {
+    if (list == NULL || backing == NULL || capacity == 0u) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    list->cmds = backing;
+    list->count = 0u;
+    list->capacity = capacity;
+    list->owns_memory = false;
+    list->oom = false;
+    return SOL_OK;
+}
+
+sol_status_t sol_cmd_list_init(sol_cmd_list_t *list, size_t initial_capacity) {
+    size_t cap = (initial_capacity > 0u) ? initial_capacity : 64u;
+    size_t bytes;
+
+    if (list == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    SOL_MEMSET(list, 0, sizeof(*list));
+    if (sol__mul_overflow_sz(cap, sizeof(sol_cmd_t), &bytes)) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    list->cmds = (sol_cmd_t *)SOL_MALLOC(bytes);
+    if (list->cmds == NULL) {
+        list->oom = true;
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+    list->capacity = cap;
+    list->owns_memory = true;
+    return SOL_OK;
+}
+
+void sol_cmd_list_destroy(sol_cmd_list_t *list) {
+    if (list == NULL) {
+        return;
+    }
+    if (list->owns_memory && list->cmds != NULL) {
+        SOL_FREE(list->cmds);
+    }
+    SOL_MEMSET(list, 0, sizeof(*list));
+}
+
+void sol_cmd_list_reset(sol_cmd_list_t *list) {
+    if (list == NULL) {
+        return;
+    }
+    list->count = 0u;
+    list->oom = false;
+}
+
+sol_status_t sol_cmd_push(sol_cmd_list_t *list, const sol_cmd_t *cmd) {
+    if (list == NULL || cmd == NULL) {
+        return SOL_ERR_INVALID_ARG;
+    }
+    if (list->oom) {
+        return SOL_ERR_OUT_OF_BOUNDS;
+    }
+
+    if (list->count >= list->capacity) {
+        size_t new_cap;
+        size_t new_bytes;
+        sol_cmd_t *new_buf;
+
+        if (!list->owns_memory) {
+            list->oom = true;
+            return SOL_ERR_OUT_OF_BOUNDS;
+        }
+        new_cap = (list->capacity > 0u) ? (list->capacity * 2u) : 64u;
+        if (sol__mul_overflow_sz(new_cap, sizeof(sol_cmd_t), &new_bytes)) {
+            list->oom = true;
+            return SOL_ERR_OUT_OF_BOUNDS;
+        }
+        new_buf = (sol_cmd_t *)SOL_REALLOC(list->cmds, new_bytes);
+        if (new_buf == NULL) {
+            list->oom = true;
+            return SOL_ERR_OUT_OF_BOUNDS;
+        }
+        list->cmds = new_buf;
+        list->capacity = new_cap;
+    }
+
+    list->cmds[list->count++] = *cmd;
+    return SOL_OK;
+}
+
+void sol_cmd_set_clip(sol_cmd_list_t *list, sol_rect_t clip) {
+    sol_cmd_t c;
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_SET_CLIP;
+    c.rect = clip;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_clear(sol_cmd_list_t *list, sol_color_t color) {
+    sol_cmd_t c;
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_CLEAR;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_fill_rect(sol_cmd_list_t *list, sol_rect_t rect, sol_color_t color) {
+    sol_cmd_t c;
+    if (rect.w <= 0 || rect.h <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_RECT;
+    c.rect = rect;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_fill_rounded_rect_ex(sol_cmd_list_t *list, sol_rect_t rect, sol_corner_radii_t radii,
+                                  sol_color_t color) {
+    sol_cmd_t c;
+    if (rect.w <= 0 || rect.h <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_ROUNDED_RECT;
+    c.rect = rect;
+    c.radii = radii;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_draw_rounded_rect(sol_cmd_list_t *list, sol_rect_t rect, int32_t radius,
+                               int32_t thickness, sol_color_t color) {
+    sol_cmd_t c;
+    if (rect.w <= 0 || rect.h <= 0 || thickness <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_ROUNDED_BORDER;
+    c.rect = rect;
+    c.radii = SOL_CORNERS(radius, radius, radius, radius);
+    c.thickness = thickness;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_fill_circle(sol_cmd_list_t *list, int32_t cx, int32_t cy, int32_t radius,
+                         sol_color_t color) {
+    sol_cmd_t c;
+    if (radius < 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_CIRCLE;
+    c.x0 = cx;
+    c.y0 = cy;
+    c.spread = radius;
+    c.thickness = 0;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_draw_circle(sol_cmd_list_t *list, int32_t cx, int32_t cy, int32_t radius,
+                         int32_t thickness, sol_color_t color) {
+    sol_cmd_t c;
+    if (radius <= 0 || thickness <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_CIRCLE;
+    c.x0 = cx;
+    c.y0 = cy;
+    c.spread = radius;
+    c.thickness = thickness;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_draw_line_aa(sol_cmd_list_t *list, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                          int32_t thickness, sol_color_t color) {
+    sol_cmd_t c;
+    if (thickness <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_LINE_AA;
+    c.x0 = x0;
+    c.y0 = y0;
+    c.x1 = x1;
+    c.y1 = y1;
+    c.thickness = thickness;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_gradient_4(sol_cmd_list_t *list, sol_rect_t rect, sol_color_t tl, sol_color_t tr,
+                        sol_color_t br, sol_color_t bl) {
+    sol_cmd_t c;
+    if (rect.w <= 0 || rect.h <= 0) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_GRADIENT_4;
+    c.rect = rect;
+    c.color = tl;
+    c.c1 = tr;
+    c.c2 = br;
+    c.c3 = bl;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_box_shadow(sol_cmd_list_t *list, sol_rect_t rect, int32_t corner_radius,
+                        int32_t offset_x, int32_t offset_y, int32_t blur_radius, int32_t spread,
+                        sol_color_t color) {
+    sol_cmd_t c;
+    if (rect.w <= 0 || rect.h <= 0 || SOL_COLOR_A(color) == 0u) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_BOX_SHADOW;
+    c.rect = rect;
+    c.radii = SOL_CORNERS(corner_radius, corner_radius, corner_radius, corner_radius);
+    c.offset_x = offset_x;
+    c.offset_y = offset_y;
+    c.blur_radius = blur_radius;
+    c.spread = spread;
+    c.color = color;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_blur_rounded(sol_cmd_list_t *list, sol_rect_t rect, int32_t corner_radius,
+                          int32_t blur_radius) {
+    sol_cmd_t c;
+    if (rect.w <= 1 || rect.h <= 1 || blur_radius <= 0) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_BLUR_ROUNDED;
+    c.rect = rect;
+    c.radii = SOL_CORNERS(corner_radius, corner_radius, corner_radius, corner_radius);
+    c.blur_radius = blur_radius;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_blit(sol_cmd_list_t *list, sol_rect_t dst_rect, const sol_surface_t *src,
+                  sol_rect_t src_rect, sol_color_t tint, bool bilinear, sol_blend_mode_t mode,
+                  uint64_t gpu_tex_id) {
+    sol_cmd_t c;
+    if (src == NULL || dst_rect.w <= 0 || dst_rect.h <= 0 || src_rect.w <= 0 || src_rect.h <= 0) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_BLIT_SURFACE;
+    c.rect = dst_rect;
+    c.src_surf = src;
+    c.src_rect = src_rect;
+    c.color = (tint == 0u) ? SOL_COLOR_WHITE : tint;
+    c.bilinear = bilinear;
+    c.blend_mode = mode;
+    c.gpu_tex_id = gpu_tex_id;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_alpha_mask(sol_cmd_list_t *list, int32_t dx, int32_t dy, const uint8_t *mask,
+                        int32_t mask_w, int32_t mask_h, int32_t mask_stride, sol_rect_t src_rect,
+                        sol_color_t color, uint64_t gpu_tex_id) {
+    sol_cmd_t c;
+    if (mask == NULL || SOL_COLOR_A(color) == 0u || src_rect.w <= 0 || src_rect.h <= 0) {
+        return;
+    }
+    SOL_MEMSET(&c, 0, sizeof(c));
+    c.kind = SOL_CMD_BLIT_ALPHA_MASK;
+    c.x0 = dx;
+    c.y0 = dy;
+    c.mask = mask;
+    c.mask_w = mask_w;
+    c.mask_h = mask_h;
+    c.mask_stride = mask_stride;
+    c.src_rect = src_rect;
+    c.color = color;
+    c.gpu_tex_id = gpu_tex_id;
+    sol_cmd_push(list, &c);
+}
+
+void sol_cmd_exec_software(const sol_cmd_list_t *list, sol_surface_t *dst) {
+    sol_rect_t base_clip;
+    size_t i;
+
+    if (list == NULL || list->cmds == NULL || dst == NULL || dst->pixels == NULL) {
+        return;
+    }
+    base_clip = dst->clip;
+
+    for (i = 0u; i < list->count; ++i) {
+        const sol_cmd_t *c = &list->cmds[i];
+        switch (c->kind) {
+        case SOL_CMD_SET_CLIP:
+            dst->clip = sol_rect_intersect(base_clip, c->rect);
+            break;
+        case SOL_CMD_CLEAR:
+            sol_clear(dst, c->color);
+            break;
+        case SOL_CMD_RECT:
+            sol_fill_rect(dst, c->rect, c->color);
+            break;
+        case SOL_CMD_ROUNDED_RECT:
+            sol_fill_rounded_rect_ex_aa(dst, c->rect, c->radii, c->color);
+            break;
+        case SOL_CMD_ROUNDED_BORDER:
+            sol_draw_rounded_rect_aa(dst, c->rect, c->radii.tl, c->thickness, c->color);
+            break;
+        case SOL_CMD_CIRCLE:
+            if (c->thickness <= 0) {
+                sol_fill_circle_aa(dst, c->x0, c->y0, c->spread, c->color);
+            } else {
+                sol_draw_circle_aa(dst, c->x0, c->y0, c->spread, c->thickness, c->color);
+            }
+            break;
+        case SOL_CMD_LINE_AA:
+            if (c->thickness <= 1) {
+                sol_draw_line_aa(dst, c->x0, c->y0, c->x1, c->y1, c->color);
+            } else {
+                sol_draw_line_thick_aa(dst, c->x0, c->y0, c->x1, c->y1, c->thickness, SOL_CAP_ROUND,
+                                       c->color);
+            }
+            break;
+        case SOL_CMD_GRADIENT_4:
+            sol_fill_rect_gradient_4(dst, c->rect, c->color, c->c1, c->c2, c->c3);
+            break;
+        case SOL_CMD_BOX_SHADOW:
+            sol_draw_box_shadow(dst, c->rect, c->radii.tl, c->offset_x, c->offset_y, c->blur_radius,
+                                c->spread, c->color);
+            break;
+        case SOL_CMD_BLUR_ROUNDED:
+            sol_blur_rounded_rect(dst, c->rect, c->radii.tl, c->blur_radius);
+            break;
+        case SOL_CMD_BLIT_SURFACE:
+            if (c->color != SOL_COLOR_WHITE && c->rect.w == c->src_rect.w &&
+                c->rect.h == c->src_rect.h) {
+                sol_blit_tinted(dst, c->rect.x, c->rect.y, c->src_surf, c->src_rect, c->color);
+            } else if (c->rect.w == c->src_rect.w && c->rect.h == c->src_rect.h) {
+                sol_blit_rect(dst, c->rect.x, c->rect.y, c->src_surf, c->src_rect, c->blend_mode);
+            } else {
+                sol_blit_scaled(dst, c->rect, c->src_surf, c->src_rect, c->bilinear, c->blend_mode);
+            }
+            break;
+        case SOL_CMD_BLIT_ALPHA_MASK:
+            sol_blit_alpha_mask(dst, c->x0, c->y0, c->mask, c->mask_w, c->mask_h, c->mask_stride,
+                                c->src_rect, c->color);
+            break;
+        default:
+            break;
+        }
+    }
+
+    dst->clip = base_clip;
+}
+/* === END sol_cmd.c === */
 
 /* === BEGIN sol_mt.c === */
 
@@ -16543,31 +17269,31 @@ void sol_ui_render(const sol_ui_ctx_t *ctx, const sol_widget_t *root, sol_surfac
 
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_THREADS)
 
-#ifdef _WIN32
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
+    #ifdef _WIN32
+        #ifndef WIN32_LEAN_AND_MEAN
+            #define WIN32_LEAN_AND_MEAN
+        #endif
+        #ifndef NOMINMAX
+            #define NOMINMAX
+        #endif
+        #include <windows.h>
+    #else
+        #include <pthread.h>
+        #include <unistd.h>
+        #if !defined(SOL_NO_STDIO)
+            #include <stdio.h>
+        #endif
     #endif
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #include <windows.h>
-#else
-    #include <pthread.h>
-    #include <unistd.h>
-    #if !defined(SOL_NO_STDIO)
-        #include <stdio.h>
-    #endif
-#endif
 
 static int32_t sol__mt_detect_cores(void) {
-#ifdef _WIN32
+    #ifdef _WIN32
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     return (si.dwNumberOfProcessors > 0u) ? (int32_t)si.dwNumberOfProcessors : 1;
-#elif defined(_SC_NPROCESSORS_ONLN)
+    #elif defined(_SC_NPROCESSORS_ONLN)
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return (n > 0L) ? (int32_t)n : 1;
-#elif !defined(SOL_NO_STDIO)
+    #elif !defined(SOL_NO_STDIO)
     /* Fallback for strict -std=c99 glibc headers where _SC_NPROCESSORS_ONLN may be hidden */
     FILE *fp = fopen("/sys/devices/system/cpu/online", "rb");
     if (fp != NULL) {
@@ -16594,9 +17320,9 @@ static int32_t sol__mt_detect_cores(void) {
         }
     }
     return 4;
-#else
+    #else
     return 4;
-#endif
+    #endif
 }
 
 typedef struct sol__mt_state {
@@ -16613,7 +17339,7 @@ typedef struct sol__mt_state {
     int32_t total_chunks;
     bool in_dispatch;
 
-#ifdef _WIN32
+    #ifdef _WIN32
     HANDLE workers[SOL__MT_MAX_WORKERS];
     HANDLE kick_evs[SOL__MT_MAX_WORKERS];
     HANDLE done_ev;
@@ -16622,7 +17348,7 @@ typedef struct sol__mt_state {
     volatile LONG shutdown_flag;
     CRITICAL_SECTION ttf_cs;
     volatile LONG ttf_cs_state; /* 0=uninit, 1=initing, 2=ready */
-#else
+    #else
     pthread_t workers[SOL__MT_MAX_WORKERS];
     pthread_mutex_t mtx;
     pthread_cond_t cond_work;
@@ -16633,7 +17359,7 @@ typedef struct sol__mt_state {
     int32_t next_chunk;
     int32_t active_threads;
     bool shutdown_flag;
-#endif
+    #endif
 } sol__mt_state_t;
 
 static sol__mt_state_t g_mt;
@@ -16641,13 +17367,13 @@ static sol__mt_state_t g_mt;
 static void sol__mt_run_chunks(void) {
     for (;;) {
         int32_t cidx;
-#ifdef _WIN32
+    #ifdef _WIN32
         cidx = (int32_t)InterlockedIncrement(&g_mt.next_chunk) - 1;
-#else
+    #else
         pthread_mutex_lock(&g_mt.chunk_mtx);
         cidx = g_mt.next_chunk++;
         pthread_mutex_unlock(&g_mt.chunk_mtx);
-#endif
+    #endif
         if (cidx >= g_mt.total_chunks) {
             break;
         }
@@ -16664,7 +17390,7 @@ static void sol__mt_run_chunks(void) {
     }
 }
 
-#ifdef _WIN32
+    #ifdef _WIN32
 
 static DWORD WINAPI sol__mt_worker_proc(LPVOID arg) {
     int32_t idx = (int32_t)(intptr_t)arg;
@@ -16830,7 +17556,7 @@ void sol__ttf_unlock(void) {
     LeaveCriticalSection(&g_mt.ttf_cs);
 }
 
-#else /* POSIX pthread */
+    #else /* POSIX pthread */
 
 static pthread_mutex_t g_sol_ttf_mtx = PTHREAD_MUTEX_INITIALIZER;
 
@@ -16992,7 +17718,7 @@ void sol__ttf_unlock(void) {
     pthread_mutex_unlock(&g_sol_ttf_mtx);
 }
 
-#endif /* _WIN32 */
+    #endif /* _WIN32 */
 
 int32_t sol_mt_thread_count(void) {
     return g_mt.initialized ? g_mt.total_threads : 1;

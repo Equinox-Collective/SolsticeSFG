@@ -43,12 +43,9 @@ typedef struct vb_app {
 } vb_app_t;
 
 static const char *const k_vb_names[VB_SCENE_COUNT] = {
-    "1: DE Frame (Grad4 + Shadows + Blur)",
-    "2: 48x AA Cards + Shadows",
-    "3: Linear Gamma + Radial Glow",
-    "4: 4x StackBlur Frosted Glass",
-    "5: 24x Bilinear Affine Sprites",
-    "6: 16x Fullscreen Alpha Overdraw",
+    "1: DE Frame (Grad4 + Shadows + Blur)", "2: 48x AA Cards + Shadows",
+    "3: Linear Gamma + Radial Glow",        "4: 4x StackBlur Frosted Glass",
+    "5: 24x Bilinear Affine Sprites",       "6: 16x Fullscreen Alpha Overdraw",
 };
 
 static int32_t vb_max_i32(int32_t a, int32_t b) {
@@ -130,8 +127,7 @@ static void vb_scene_de_frame(sol_surface_t *surf, uint64_t tick) {
 
     sol_draw_box_shadow(surf, SOL_RECT(16, 20, half_w, pan_h), 12, 0, 8, 16, 0,
                         SOL_ARGB(140, 0, 0, 0));
-    sol_fill_rounded_rect_aa(surf, SOL_RECT(16, 20, half_w, pan_h), 12,
-                             SOL_ARGB(195, 22, 25, 44));
+    sol_fill_rounded_rect_aa(surf, SOL_RECT(16, 20, half_w, pan_h), 12, SOL_ARGB(195, 22, 25, 44));
 
     sol_draw_box_shadow(surf, SOL_RECT(32 + half_w, 20, half_w, pan_h), 12, 0, 8, 16, 0,
                         SOL_ARGB(140, 0, 0, 0));
@@ -149,8 +145,7 @@ static void vb_scene_de_frame(sol_surface_t *surf, uint64_t tick) {
     sol_draw_box_shadow(surf, SOL_RECT(fx, fy, 420, 260), 12, 0, 10, 20, 0, SOL_ARGB(160, 0, 0, 0));
     sol_blur_rounded_rect(surf, SOL_RECT(fx, fy, 420, 260), 12, 10);
     sol_fill_rounded_rect_aa(surf, SOL_RECT(fx, fy, 420, 260), 12, SOL_ARGB(175, 22, 25, 44));
-    sol_draw_rounded_rect_aa(surf, SOL_RECT(fx, fy, 420, 260), 12, 1,
-                             SOL_ARGB(130, 160, 190, 255));
+    sol_draw_rounded_rect_aa(surf, SOL_RECT(fx, fy, 420, 260), 12, 1, SOL_ARGB(130, 160, 190, 255));
 }
 
 static void vb_scene_cards_shadows(sol_surface_t *surf, uint64_t tick) {
@@ -167,8 +162,7 @@ static void vb_scene_cards_shadows(sol_surface_t *surf, uint64_t tick) {
         sol_rect_t card = SOL_RECT(20 + col * (cw + 8) + (shift / 2), 20 + row * (ch + 8), cw, ch);
         sol_draw_box_shadow(surf, card, 12, 0, 6, 12, 0, SOL_ARGB(150, 0, 0, 0));
         sol_fill_rounded_rect_aa(
-            surf, card, 12,
-            SOL_ARGB(220, (uint8_t)(40 + col * 22), (uint8_t)(50 + row * 28), 110));
+            surf, card, 12, SOL_ARGB(220, (uint8_t)(40 + col * 22), (uint8_t)(50 + row * 28), 110));
         sol_draw_rounded_rect_aa(surf, card, 12, 1, SOL_ARGB(80, 255, 255, 255));
     }
 }
@@ -177,9 +171,8 @@ static void vb_scene_gradients(sol_surface_t *surf, uint64_t tick) {
     sol_gradient_stop_t stops[3] = {{0u, SOL_ARGB(240, 255, 255, 220)},
                                     {128u, SOL_ARGB(180, 90, 180, 255)},
                                     {255u, SOL_ARGB(0, 20, 20, 40)}};
-    sol_gradient_stop_t sky[3] = {{0u, SOL_RGB(25, 15, 55)},
-                                  {128u, SOL_RGB(185, 50, 110)},
-                                  {255u, SOL_RGB(255, 190, 90)}};
+    sol_gradient_stop_t sky[3] = {
+        {0u, SOL_RGB(25, 15, 55)}, {128u, SOL_RGB(185, 50, 110)}, {255u, SOL_RGB(255, 190, 90)}};
     int32_t t = (int32_t)((tick / 6u) % 600u);
     int32_t osc = (t < 300) ? t : (600 - t);
     int32_t cx = surf->width / 2 + (osc - 150) * 2;
@@ -239,7 +232,8 @@ static void vb_scene_alpha_overdraw(sol_surface_t *surf, uint64_t tick) {
     sol_clear(surf, SOL_RGB(10, 12, 20));
     for (i = 0; i < 16; ++i) {
         int32_t inset = i * 12 + (s / 4);
-        sol_fill_rect(surf, SOL_RECT(inset, inset, surf->width - inset * 2, surf->height - inset * 2),
+        sol_fill_rect(surf,
+                      SOL_RECT(inset, inset, surf->width - inset * 2, surf->height - inset * 2),
                       SOL_ARGB(42, (uint8_t)(40 + i * 12), (uint8_t)(220 - i * 10), 255u));
     }
 }
@@ -286,9 +280,9 @@ static void vb_draw_summary_screen(sol_surface_t *surf, vb_app_t *app) {
                   "SolsticeSFG Visual Benchmark Summary (Includes BitBlt Present)", (size_t)-1,
                   &st);
 
-    snprintf(line, sizeof(line), "Resolution: %dx%d  |  Threads: %d (%s)  |  SIMD: %s",
-             surf->width, surf->height, sol_mt_thread_count(),
-             (sol_mt_thread_count() > 1) ? "MT ON" : "1T OFF", sol_simd_backend_name());
+    snprintf(line, sizeof(line), "Resolution: %dx%d  |  Threads: %d (%s)  |  SIMD: %s", surf->width,
+             surf->height, sol_mt_thread_count(), (sol_mt_thread_count() > 1) ? "MT ON" : "1T OFF",
+             sol_simd_backend_name());
     st = sol_text_style_default(SOL_RGB(165, 205, 255));
     st.px_height = 14;
     sol_text_draw(surf, &app->font, card.x + 24, card.y + 52, line, (size_t)-1, &st);
@@ -298,10 +292,10 @@ static void vb_draw_summary_screen(sol_surface_t *surf, vb_app_t *app) {
         const vb_scene_stat_t *sc = &app->stats[i];
         int32_t ry = card.y + 92 + i * 40;
         sol_color_t row_bg = (i % 2 == 0) ? SOL_ARGB(80, 35, 42, 70) : SOL_ARGB(40, 25, 30, 52);
-        sol_color_t col_fps = (sc->avg_fps >= 60.0)
-                                  ? SOL_RGB(95, 245, 150)
-                                  : ((sc->avg_fps >= 30.0) ? SOL_RGB(255, 210, 80)
-                                                           : SOL_RGB(255, 95, 110));
+        sol_color_t col_fps =
+            (sc->avg_fps >= 60.0)
+                ? SOL_RGB(95, 245, 150)
+                : ((sc->avg_fps >= 30.0) ? SOL_RGB(255, 210, 80) : SOL_RGB(255, 95, 110));
 
         fps_sum += sc->avg_fps;
         sol_fill_rounded_rect_aa(surf, SOL_RECT(card.x + 24, ry, card.w - 48, 32), 6, row_bg);
@@ -315,9 +309,8 @@ static void vb_draw_summary_screen(sol_surface_t *surf, vb_app_t *app) {
         st = sol_text_style_default(col_fps);
         st.px_height = 15;
         st.flags = SOL_TEXT_BOLD;
-        sol_text_draw_box(surf, &app->font,
-                          SOL_RECT(card.x + card.w - 390, ry, 354, 32), line, (size_t)-1, &st,
-                          SOL_ALIGN_RIGHT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
+        sol_text_draw_box(surf, &app->font, SOL_RECT(card.x + card.w - 390, ry, 354, 32), line,
+                          (size_t)-1, &st, SOL_ALIGN_RIGHT, SOL_VALIGN_MIDDLE, SOL_WRAP_NONE);
     }
 
     sol_draw_hline(surf, card.x + 24, card.y + 342, card.w - 48, SOL_ARGB(80, 255, 255, 255));
@@ -340,10 +333,9 @@ static void vb_draw_hud(sol_surface_t *surf, vb_app_t *app, uint64_t elapsed_ms)
     sol_text_style_t st;
     char line[160];
     int i;
-    sol_color_t fps_col = (app->cur_fps >= 60.0)
-                              ? SOL_RGB(95, 245, 150)
-                              : ((app->cur_fps >= 30.0) ? SOL_RGB(255, 210, 80)
-                                                        : SOL_RGB(255, 95, 110));
+    sol_color_t fps_col = (app->cur_fps >= 60.0) ? SOL_RGB(95, 245, 150)
+                                                 : ((app->cur_fps >= 30.0) ? SOL_RGB(255, 210, 80)
+                                                                           : SOL_RGB(255, 95, 110));
 
     sol_draw_box_shadow(surf, hud, 12, 0, 6, 14, 0, SOL_ARGB(170, 0, 0, 0));
     sol_fill_rounded_rect_aa(surf, hud, 12, SOL_ARGB(215, 16, 18, 30));
@@ -374,8 +366,8 @@ static void vb_draw_hud(sol_surface_t *surf, vb_app_t *app, uint64_t elapsed_ms)
         if (pct > 100) {
             pct = 100;
         }
-        snprintf(line, sizeof(line), "AUTO PASS: Scene %d/%d (%d%%) | %dx%d",
-                 (int)(app->scene + 1), VB_SCENE_COUNT, (int)pct, surf->width, surf->height);
+        snprintf(line, sizeof(line), "AUTO PASS: Scene %d/%d (%d%%) | %dx%d", (int)(app->scene + 1),
+                 VB_SCENE_COUNT, (int)pct, surf->width, surf->height);
         st = sol_text_style_default(SOL_RGB(255, 210, 95));
     } else {
         snprintf(line, sizeof(line), "%dx%d | [R] Run Suite | [1-6] Scene | [M/V] Toggle",
