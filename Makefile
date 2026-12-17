@@ -459,6 +459,27 @@ ifneq ($(strip $(BACKEND_SRC)),)
 	$(Q)$(call RUN_PATH,$(VISUAL_BENCH_BIN))
 endif
 
+VISUAL_BENCH_GPU_BIN := $(BIN_DIR)/visual_bench_gpu$(EXE)
+
+.PHONY: visual-bench-gpu
+
+$(VISUAL_BENCH_GPU_BIN): $(STATIC_LIB) $(EX_DIR)/visual_bench.c $(BACKEND_SRC) $(BACKEND_DIR)/gpu/sol_gpu_d3d11.c
+ifeq ($(IS_WINDOWS),1)
+	$(Q)$(call MKDIR_P,$(BIN_DIR))
+	$(call LOG,CC-GPU,visual_bench_gpu)
+	$(Q)$(CC) $(CPPFLAGS) -I$(BACKEND_DIR) $(CFLAGS) -DSOL_USE_GPU \
+		$(EX_DIR)/visual_bench.c $(BACKEND_SRC) $(BACKEND_DIR)/gpu/sol_gpu_d3d11.c \
+		$(STATIC_LIB) $(LDFLAGS) $(LDLIBS) $(BACKEND_LIBS) -ld3d11 -ldxgi -o $(VISUAL_BENCH_GPU_BIN)
+else
+	$(call LOG,INFO,visual-bench-gpu currently targets Windows D3D11.)
+endif
+
+visual-bench-gpu: $(VISUAL_BENCH_GPU_BIN)
+ifeq ($(IS_WINDOWS),1)
+	$(call LOG,RUN-GPU,visual_bench_gpu)
+	$(Q)$(call RUN_PATH,$(VISUAL_BENCH_GPU_BIN))
+endif
+
 # ------------------------------------------------------------------------------
 # 10. Code Quality, Formatting & Static Analysis
 # ------------------------------------------------------------------------------

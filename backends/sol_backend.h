@@ -178,6 +178,8 @@ sol_window_t *sol_raw_fb_attach(void *storage, size_t storage_size, void *hw_fb,
 void sol_raw_fb_push_event(sol_window_t *win, const sol_event_t *ev);
 void sol_raw_fb_set_timers(uint64_t (*time_ns_fn)(void), void (*sleep_ms_fn)(uint32_t));
 
+void *sol_win32_get_hwnd(const sol_window_t *win);
+
 #ifdef __cplusplus
 }
 #endif

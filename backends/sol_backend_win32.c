@@ -336,6 +336,11 @@ static LRESULT CALLBACK sol__win32_proc(HWND hwnd, UINT msg, WPARAM wparam, LPAR
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hwnd, &ps);
+        if (win->paint_cb != NULL) {
+            EndPaint(hwnd, &ps);
+            win->paint_cb(win, win->paint_user);
+            return 0;
+        }
         if ((win->flags & SOL_WIN_TRANSPARENT) == 0u && win->mem_dc != NULL) {
             BitBlt(hdc, 0, 0, win->surface.width, win->surface.height, win->mem_dc, 0, 0, SRCCOPY);
         }
@@ -1379,4 +1384,8 @@ void sol_win32_close_window(uintptr_t handle) {
     if (IsWindow(hwnd)) {
         PostMessageW(hwnd, WM_CLOSE, 0, 0);
     }
+}
+
+void *sol_win32_get_hwnd(const sol_window_t *win) {
+    return (win != NULL) ? (void *)win->hwnd : NULL;
 }

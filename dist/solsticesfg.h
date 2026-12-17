@@ -727,12 +727,12 @@ SOL_API int32_t sol_font_get_kerning(const sol_font_t *font, uint32_t cp_left, u
 SOL_API bool sol_font_lookup_glyph_sized(sol_font_t *font, uint32_t codepoint, int32_t px_height,
                                          sol_glyph_bitmap_t *out_glyph,
                                          const sol_font_t **out_font);
+SOL_API bool sol_font_get_atlas(const sol_font_t *font, const uint8_t **out_pixels, int32_t *out_w,
+                                int32_t *out_h, uint32_t *out_version);
 
 #if !defined(SOL_FREESTANDING) && !defined(SOL_NO_STDIO)
 SOL_API sol_status_t sol_font_load_ttf_file(sol_font_t *font, const char *path,
                                             int32_t default_px_height, sol_arena_t *arena);
-SOL_API bool sol_font_get_atlas(const sol_font_t *font, const uint8_t **out_pixels, int32_t *out_w,
-                                int32_t *out_h, uint32_t *out_version);
 #endif
 
 #ifdef __cplusplus
@@ -783,6 +783,7 @@ typedef struct sol_cmd {
     int32_t mask_h;
     int32_t mask_stride;
     uint64_t gpu_tex_id; /* Optional cache key for GPU texture / font atlas */
+    uint32_t tex_version;
     bool bilinear;
     sol_blend_mode_t blend_mode;
 } sol_cmd_t;
@@ -833,7 +834,6 @@ SOL_API void sol_cmd_alpha_mask(sol_cmd_list_t *list, int32_t dx, int32_t dy, co
 
 /* Software SIMD/MT Executor */
 SOL_API void sol_cmd_exec_software(const sol_cmd_list_t *list, sol_surface_t *dst);
-
 
 /* ============================================================================
  * Phase 5.4: Text Measurement, Layout & Rich Rendering (sol_text.c)
@@ -1356,7 +1356,6 @@ SOL_API int32_t sol_mt_thread_count(void);
 SOL_API void sol_mt_parallel_for(int32_t start, int32_t end, int32_t min_grain, sol_mt_range_fn fn,
                                  void *user_data);
 
-
 #endif /* SOLSTICESFG_H */
 /* === END solsticesfg.h === */
 
@@ -1657,8 +1656,6 @@ SOL_PRIVATE uint32_t sol__probe_cpu_features(void) {
         __cpuid(1u, eax, ebx, ecx, edx);
     }
     #endif
-    (void)eax;
-    (void)ebx;
     (void)eax;
     (void)ebx;
     (void)ecx;
@@ -9111,7 +9108,7 @@ sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t
         return SOL_ERR_INVALID_ARG;
     }
 
-    fp = sol__img_fopen(path, true);
+    fp = sol__img_fopen(path, false);
     if (fp == NULL) {
         return SOL_ERR_INVALID_ARG;
     }

@@ -29,8 +29,7 @@ static void test_mt_parity(void) {
     sol_fill_rect_gradient_4(&s_st, SOL_RECT(0, 0, 320, 240), SOL_COLOR_RED, SOL_COLOR_GREEN,
                              SOL_COLOR_WHITE, SOL_COLOR_BLUE);
     sol_fill_rect_gradient_radial(&s_st, SOL_RECT(0, 0, 320, 240), 160, 120, 140, stops, 2u, true);
-    sol_draw_box_shadow(&s_st, SOL_RECT(40, 40, 240, 160), 14, 0, 6, 16, 0,
-                        SOL_ARGB(160, 0, 0, 0));
+    sol_draw_box_shadow(&s_st, SOL_RECT(40, 40, 240, 160), 14, 0, 6, 16, 0, SOL_ARGB(160, 0, 0, 0));
     sol_blur_rounded_rect(&s_st, SOL_RECT(40, 40, 240, 160), 14, 8);
     sol_blit_scaled(&s_st, SOL_RECT(10, 10, 300, 220), &spr, SOL_RECT(0, 0, 128, 128), true,
                     SOL_BLEND_SRC_OVER);
@@ -41,8 +40,7 @@ static void test_mt_parity(void) {
     sol_fill_rect_gradient_4(&s_mt, SOL_RECT(0, 0, 320, 240), SOL_COLOR_RED, SOL_COLOR_GREEN,
                              SOL_COLOR_WHITE, SOL_COLOR_BLUE);
     sol_fill_rect_gradient_radial(&s_mt, SOL_RECT(0, 0, 320, 240), 160, 120, 140, stops, 2u, true);
-    sol_draw_box_shadow(&s_mt, SOL_RECT(40, 40, 240, 160), 14, 0, 6, 16, 0,
-                        SOL_ARGB(160, 0, 0, 0));
+    sol_draw_box_shadow(&s_mt, SOL_RECT(40, 40, 240, 160), 14, 0, 6, 16, 0, SOL_ARGB(160, 0, 0, 0));
     sol_blur_rounded_rect(&s_mt, SOL_RECT(40, 40, 240, 160), 14, 8);
     sol_blit_scaled(&s_mt, SOL_RECT(10, 10, 300, 220), &spr, SOL_RECT(0, 0, 128, 128), true,
                     SOL_BLEND_SRC_OVER);

@@ -1101,7 +1101,7 @@ sol_status_t sol_image_load_file(sol_image_t *img, const char *path, sol_arena_t
         return SOL_ERR_INVALID_ARG;
     }
 
-    fp = sol__img_fopen(path, true);
+    fp = sol__img_fopen(path, false);
     if (fp == NULL) {
         return SOL_ERR_INVALID_ARG;
     }
