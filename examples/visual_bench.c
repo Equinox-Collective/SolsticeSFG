@@ -265,7 +265,7 @@ static void vb_scene_alpha_overdraw(sol_surface_t *surf, uint64_t tick) {
 
 #ifdef SOL_USE_GPU
 /* ============================================================================
- * GPU Command Stream Recorders (Executed Directly on D3D11 Hardware)
+ * GPU Command Stream Recorders
  * ============================================================================ */
 
 static void vb_rec_de_frame(sol_cmd_list_t *cmds, int32_t w, int32_t h, uint64_t tick) {
@@ -446,11 +446,11 @@ static void vb_emit_summary(sol_surface_t *surf, sol_cmd_list_t *cmds, vb_app_t 
     st.flags = SOL_TEXT_BOLD;
     if (cmds != NULL) {
         sol_text_record_box(cmds, &app->font, SOL_RECT(card.x + 24, card.y + 20, card.w - 48, 28),
-                            "SolsticeSFG Visual Benchmark Summary (GPU D3D11)", (size_t)-1, &st,
+                            "SolsticeSFG Visual Benchmark Summary (GPU)", (size_t)-1, &st,
                             SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
     } else {
         sol_text_draw(surf, &app->font, card.x + 24, card.y + 20,
-                      "SolsticeSFG Visual Benchmark Summary (CPU + BitBlt)", (size_t)-1, &st);
+                      "SolsticeSFG Visual Benchmark Summary (CPU)", (size_t)-1, &st);
     }
 
     snprintf(line, sizeof(line), "Resolution: %dx%d  |  Active: %s  |  Threads: %d", w, h,
@@ -709,35 +709,44 @@ static void vb_render_frame(sol_window_t *win, vb_app_t *app) {
         sol_cmd_list_reset(&app->cmds);
         if (app->scene >= VB_SCENE_COUNT) {
             vb_emit_summary(NULL, &app->cmds, app, w, h);
-            sol_gpu_exec(app->gpu, &app->cmds, w, h);
-            sol_gpu_present(app->gpu, false);
-            return;
+        } else {
+            switch (app->scene) {
+            case 0:
+                vb_rec_de_frame(&app->cmds, w, h, tick);
+                break;
+            case 1:
+                vb_rec_cards_shadows(&app->cmds, w, h, tick);
+                break;
+            case 2:
+                vb_rec_gradients(&app->cmds, w, h, tick);
+                break;
+            case 3:
+                vb_rec_blur_storm(&app->cmds, w, h, tick);
+                break;
+            case 4:
+                vb_rec_blit_storm(&app->cmds, app, w, h, tick);
+                break;
+            default:
+                vb_rec_alpha_overdraw(&app->cmds, w, h, tick);
+                break;
+            }
+            vb_emit_hud(NULL, &app->cmds, app, w, h, now_ms - app->scene_start_ms);
         }
 
-        switch (app->scene) {
-        case 0:
-            vb_rec_de_frame(&app->cmds, w, h, tick);
-            break;
-        case 1:
-            vb_rec_cards_shadows(&app->cmds, w, h, tick);
-            break;
-        case 2:
-            vb_rec_gradients(&app->cmds, w, h, tick);
-            break;
-        case 3:
-            vb_rec_blur_storm(&app->cmds, w, h, tick);
-            break;
-        case 4:
-            vb_rec_blit_storm(&app->cmds, app, w, h, tick);
-            break;
-        default:
-            vb_rec_alpha_overdraw(&app->cmds, w, h, tick);
-            break;
+        if (sol_gpu_exec(app->gpu, &app->cmds, w, h)) {
+            sol_gpu_present(app->gpu, false);
+            if (app->scene >= VB_SCENE_COUNT) {
+                return;
+            }
+        } else {
+            fprintf(stderr, "[GPU] Frame execution failed, falling back to CPU.\n");
+            app->use_gpu = false;
+            if (app->suite_running) {
+                vb_start_suite(app);
+            }
         }
-        vb_emit_hud(NULL, &app->cmds, app, w, h, now_ms - app->scene_start_ms);
-        sol_gpu_exec(app->gpu, &app->cmds, w, h);
-        sol_gpu_present(app->gpu, false);
-    } else
+    }
+    if (!app->use_gpu)
 #endif
     {
         if (app->scene >= VB_SCENE_COUNT) {
@@ -841,9 +850,9 @@ int main(void) {
     app.gpu = sol_gpu_create(win);
     if (app.gpu != NULL) {
         app.use_gpu = true;
-        printf("[GPU] D3D11 Initialized: %s\n", sol_gpu_adapter_name(app.gpu));
+        printf("[GPU] Initialized: %s\n", sol_gpu_adapter_name(app.gpu));
     } else {
-        printf("[GPU] Failed to init D3D11, falling back to CPU.\n");
+        printf("[GPU] Initialization failed, falling back to CPU.\n");
     }
 #endif
 

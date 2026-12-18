@@ -145,7 +145,8 @@ BENCH_RUNS    := $(addprefix run-bench-,$(BENCH_NAMES))
 ALL_FMT_FILES := $(wildcard $(INC_DIR)/*.h $(SRC_DIR)/*.c $(SRC_DIR)/*.h \
                  $(BACKEND_DIR)/*.c $(BACKEND_DIR)/*.h \
                  $(BACKEND_DIR)/linux/*.c $(BACKEND_DIR)/linux/*.h \
-                 $(TOOLS_DIR)/*.c $(TEST_DIR)/*.c $(TEST_DIR)/*.h \
+                 $(BACKEND_DIR)/gpu/sol_gpu_gl*.c $(BACKEND_DIR)/gpu/sol_gpu_gl*.h \
+                 $(TEST_DIR)/gpu/*.c $(TOOLS_DIR)/*.c $(TEST_DIR)/*.c $(TEST_DIR)/*.h \
                  $(TEST_DIR)/fuzz/*.c $(EX_DIR)/*.c $(BENCH_DIR)/*.c)
 
 # ------------------------------------------------------------------------------
@@ -460,24 +461,52 @@ ifneq ($(strip $(BACKEND_SRC)),)
 endif
 
 VISUAL_BENCH_GPU_BIN := $(BIN_DIR)/visual_bench_gpu$(EXE)
+GPU_DIR := $(BACKEND_DIR)/gpu
 
-.PHONY: visual-bench-gpu
-
-$(VISUAL_BENCH_GPU_BIN): $(STATIC_LIB) $(EX_DIR)/visual_bench.c $(BACKEND_SRC) $(BACKEND_DIR)/gpu/sol_gpu_d3d11.c
 ifeq ($(IS_WINDOWS),1)
+    GPU_SRCS := $(BACKEND_SRC) $(GPU_DIR)/sol_gpu_d3d11.c
+    GPU_LIBS := $(BACKEND_LIBS) -ld3d11 -ldxgi
+else ifeq ($(IS_LINUX),1)
+    GPU_SRCS := $(BACKEND_DIR)/linux/sol_backend_x11.c $(GPU_DIR)/sol_gpu_glx.c $(GPU_DIR)/sol_gpu_gl.c
+    GPU_HDRS := $(BACKEND_DIR)/linux/sol_backend_x11.h $(GPU_DIR)/sol_gpu_gl.h $(GPU_DIR)/sol_gpu_gl_shaders.h
+    GPU_LIBS := -lX11 -lXext -lGL
+endif
+
+.PHONY: build-visual-bench-gpu visual-bench-gpu
+
+ifneq ($(strip $(GPU_SRCS)),)
+$(VISUAL_BENCH_GPU_BIN): $(STATIC_LIB) $(EX_DIR)/visual_bench.c $(GPU_SRCS) $(GPU_HDRS) $(GPU_DIR)/sol_gpu.h $(BACKEND_DIR)/sol_backend.h
 	$(Q)$(call MKDIR_P,$(BIN_DIR))
 	$(call LOG,CC-GPU,visual_bench_gpu)
 	$(Q)$(CC) $(CPPFLAGS) -I$(BACKEND_DIR) $(CFLAGS) -DSOL_USE_GPU \
-		$(EX_DIR)/visual_bench.c $(BACKEND_SRC) $(BACKEND_DIR)/gpu/sol_gpu_d3d11.c \
-		$(STATIC_LIB) $(LDFLAGS) $(LDLIBS) $(BACKEND_LIBS) -ld3d11 -ldxgi -o $(VISUAL_BENCH_GPU_BIN)
-else
-	$(call LOG,INFO,visual-bench-gpu currently targets Windows D3D11.)
-endif
+		$(EX_DIR)/visual_bench.c $(GPU_SRCS) $(STATIC_LIB) \
+		$(LDFLAGS) $(LDLIBS) $(GPU_LIBS) -o $@
 
-visual-bench-gpu: $(VISUAL_BENCH_GPU_BIN)
-ifeq ($(IS_WINDOWS),1)
+build-visual-bench-gpu: $(VISUAL_BENCH_GPU_BIN)
+
+visual-bench-gpu: build-visual-bench-gpu
 	$(call LOG,RUN-GPU,visual_bench_gpu)
 	$(Q)$(call RUN_PATH,$(VISUAL_BENCH_GPU_BIN))
+else
+build-visual-bench-gpu visual-bench-gpu:
+	$(call LOG,INFO,The GPU benchmark supports Windows D3D11 and Linux/X11 OpenGL.)
+endif
+
+ifeq ($(IS_LINUX),1)
+OPENGL_TEST_BIN := $(TEST_BIN_DIR)/gpu_opengl
+OPENGL_RENDERER := $(GPU_DIR)/sol_gpu_gl.c $(GPU_DIR)/sol_gpu_gl.h $(GPU_DIR)/sol_gpu_gl_shaders.h
+
+.PHONY: test-opengl
+
+$(OPENGL_TEST_BIN): $(TEST_DIR)/gpu/test_opengl.c $(OPENGL_RENDERER) $(STATIC_LIB)
+	$(Q)$(call MKDIR_P,$(TEST_BIN_DIR))
+	$(call LOG,CC-TEST,$<)
+	$(Q)$(CC) $(CPPFLAGS) -I$(GPU_DIR) $(CFLAGS) $< $(GPU_DIR)/sol_gpu_gl.c $(STATIC_LIB) \
+		$(LDFLAGS) $(LDLIBS) -lEGL -lGL -o $@
+
+test-opengl: $(OPENGL_TEST_BIN)
+	$(call LOG,RUN-GPU,$<)
+	$(Q)LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 $<
 endif
 
 # ------------------------------------------------------------------------------
@@ -564,6 +593,9 @@ help:
 	@echo   make valgrind          - Run modular tests under Valgrind (Unix)
 	@echo   make examples          - Build programs in $(EX_DIR)/
 	@echo   make bench             - Build and run benchmarks in release mode
+	@echo   make build-visual-bench-gpu - Build the GPU benchmark
+	@echo   make visual-bench-gpu  - Run the D3D11 or OpenGL benchmark
+	@echo   make test-opengl      - Run headless OpenGL tests on Linux with Mesa EGL
 	@echo   make format            - Format code using .clang-format
 	@echo   make format-check      - Verify formatting (CI check)
 	@echo   make lint              - Run cppcheck static analysis

@@ -27,6 +27,7 @@ jobs:
           fi
           if [ "${{ matrix.mode }}" = "debug" ]; then
             sudo apt-get install -y libx11-dev libxext-dev libdrm-dev libwayland-dev wayland-protocols
+            sudo apt-get install -y libgl-dev libegl-dev libegl-mesa0 libgl1-mesa-dri
           fi
 
       - name: Build & Run Tests (Modular + Amalgamated)
@@ -35,6 +36,10 @@ jobs:
       - name: Build All Linux Backends (X11, DRM, fbdev, Wayland, RawFB)
         if: matrix.mode == 'debug'
         run: make CC=${{ matrix.cc }} MODE=${{ matrix.mode }} V=1 check-backends-linux
+
+      - name: Build and Test the OpenGL Backend
+        if: matrix.mode == 'debug'
+        run: make CC=${{ matrix.cc }} MODE=${{ matrix.mode }} V=1 build-visual-bench-gpu test-opengl
 
   sanitizers-and-freestanding:
     name: Sanitizers & Freestanding (OS-dev check)
