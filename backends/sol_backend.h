@@ -111,6 +111,8 @@ void sol_window_focus(sol_window_t *win);
 void sol_window_minimize(sol_window_t *win);
 void sol_window_maximize(sol_window_t *win);
 void sol_window_restore(sol_window_t *win);
+void sol_window_set_fullscreen(sol_window_t *win, bool fullscreen);
+bool sol_window_is_fullscreen(const sol_window_t *win);
 void sol_window_set_topmost(sol_window_t *win, bool topmost);
 void sol_window_set_click_through(sol_window_t *win, bool click_through);
 void sol_window_set_opacity(sol_window_t *win, uint8_t alpha);

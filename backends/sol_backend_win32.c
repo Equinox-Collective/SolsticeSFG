@@ -44,6 +44,10 @@ struct sol_window {
 
     sol_paint_fn paint_cb;
     void *paint_user;
+    bool fullscreen;
+    DWORD saved_style;
+    DWORD saved_ex_style;
+    WINDOWPLACEMENT saved_place;
 };
 
 static uint32_t sol__win32_mods(void) {
@@ -1388,4 +1392,41 @@ void sol_win32_close_window(uintptr_t handle) {
 
 void *sol_win32_get_hwnd(const sol_window_t *win) {
     return (win != NULL) ? (void *)win->hwnd : NULL;
+}
+
+void sol_window_set_fullscreen(sol_window_t *win, bool fullscreen) {
+    DWORD style;
+    if (win == NULL || win->hwnd == NULL || win->fullscreen == fullscreen) {
+        return;
+    }
+    if (fullscreen) {
+        MONITORINFO mi;
+        win->saved_place.length = sizeof(WINDOWPLACEMENT);
+        GetWindowPlacement(win->hwnd, &win->saved_place);
+        win->saved_style = (DWORD)GetWindowLongW(win->hwnd, GWL_STYLE);
+        win->saved_ex_style = (DWORD)GetWindowLongW(win->hwnd, GWL_EXSTYLE);
+
+        memset(&mi, 0, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(MonitorFromWindow(win->hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+            style = (win->saved_style & ~(DWORD)WS_OVERLAPPEDWINDOW) | WS_POPUP;
+            SetWindowLongW(win->hwnd, GWL_STYLE, (LONG)style);
+            SetWindowPos(win->hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                         mi.rcMonitor.right - mi.rcMonitor.left,
+                         mi.rcMonitor.bottom - mi.rcMonitor.top,
+                         SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+            win->fullscreen = true;
+        }
+    } else {
+        SetWindowLongW(win->hwnd, GWL_STYLE, (LONG)win->saved_style);
+        SetWindowLongW(win->hwnd, GWL_EXSTYLE, (LONG)win->saved_ex_style);
+        SetWindowPlacement(win->hwnd, &win->saved_place);
+        SetWindowPos(win->hwnd, NULL, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        win->fullscreen = false;
+    }
+}
+
+bool sol_window_is_fullscreen(const sol_window_t *win) {
+    return (win != NULL) ? win->fullscreen : false;
 }

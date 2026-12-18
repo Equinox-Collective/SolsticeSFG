@@ -59,7 +59,8 @@ typedef struct sol_gpu_tex_slot {
     uint32_t last_used;
 } sol_gpu_tex_slot_t;
 
-struct sol_gpu {
+typedef struct sol_gpu_d3d11 {
+    sol_gpu_t base;
     HWND hwnd;
     int32_t w;
     int32_t h;
@@ -94,6 +95,17 @@ struct sol_gpu {
     uint32_t tex_clock;
 
     sol_gpu_inst_t *inst_cpu;
+} sol_gpu_d3d11_t;
+
+/* Forward declarations for vtable */
+static void sol__d3d11_destroy(sol_gpu_t *base);
+static bool sol__d3d11_exec(sol_gpu_t *base, const sol_cmd_list_t *cmds, int32_t width,
+                            int32_t height);
+static void sol__d3d11_present(sol_gpu_t *base, bool vsync);
+static const char *sol__d3d11_adapter_name(const sol_gpu_t *base);
+
+static const sol_gpu_vtbl_t k_d3d11_vtbl = {
+    SOL_GPU_D3D11, sol__d3d11_destroy, sol__d3d11_exec, sol__d3d11_present, sol__d3d11_adapter_name,
 };
 
 /* ============================================================================
@@ -282,7 +294,7 @@ static const char *const k_hlsl_ps_blur_h =
  * Swapchain & Offscreen Target Management
  * ============================================================================ */
 
-static void sol__gpu_release_targets(sol_gpu_t *gpu) {
+static void sol__gpu_release_targets(sol_gpu_d3d11_t *gpu) {
     if (gpu->blur_rtv_b != NULL) {
         ID3D11RenderTargetView_Release(gpu->blur_rtv_b);
         gpu->blur_rtv_b = NULL;
@@ -313,7 +325,7 @@ static void sol__gpu_release_targets(sol_gpu_t *gpu) {
     }
 }
 
-static bool sol__gpu_create_targets(sol_gpu_t *gpu, int32_t w, int32_t h) {
+static bool sol__gpu_create_targets(sol_gpu_d3d11_t *gpu, int32_t w, int32_t h) {
     D3D11_TEXTURE2D_DESC td;
     HRESULT hr;
 
@@ -355,9 +367,9 @@ static bool sol__gpu_create_targets(sol_gpu_t *gpu, int32_t w, int32_t h) {
     return true;
 }
 
-static ID3D11ShaderResourceView *sol__gpu_acquire_tex(sol_gpu_t *gpu, const void *pixels, int32_t w,
-                                                      int32_t h, int32_t stride_px, bool is_r8,
-                                                      uint64_t ver) {
+static ID3D11ShaderResourceView *sol__gpu_acquire_tex(sol_gpu_d3d11_t *gpu, const void *pixels,
+                                                      int32_t w, int32_t h, int32_t stride_px,
+                                                      bool is_r8, uint64_t ver) {
     size_t i;
     size_t free_idx = (size_t)-1;
     size_t lru_idx = 0u;
@@ -431,7 +443,7 @@ static ID3D11ShaderResourceView *sol__gpu_acquire_tex(sol_gpu_t *gpu, const void
     return slot->srv;
 }
 
-sol_gpu_t *sol_gpu_create(sol_window_t *win) {
+sol_gpu_t *sol_gpu_create_d3d11(sol_window_t *win) {
     HWND hwnd;
     sol_surface_t *surf;
     HMODULE d3dcomp;
@@ -439,7 +451,7 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
         FARPROC fp;
         sol_pfn_d3dcompile fn;
     } u_comp;
-    sol_gpu_t *gpu;
+    sol_gpu_d3d11_t *gpu;
     DXGI_SWAP_CHAIN_DESC scd;
     D3D_FEATURE_LEVEL fl;
     ID3DBlob *vs_blob = NULL;
@@ -469,11 +481,12 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
         return NULL;
     }
 
-    gpu = (sol_gpu_t *)calloc(1u, sizeof(sol_gpu_t));
+    gpu = (sol_gpu_d3d11_t *)calloc(1u, sizeof(sol_gpu_d3d11_t));
     if (gpu == NULL) {
         FreeLibrary(d3dcomp);
         return NULL;
     }
+    gpu->base.vtbl = &k_d3d11_vtbl;
     gpu->hwnd = hwnd;
     gpu->inst_cpu = (sol_gpu_inst_t *)calloc(SOL__GPU_MAX_INST, sizeof(sol_gpu_inst_t));
     if (gpu->inst_cpu == NULL) {
@@ -496,12 +509,11 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
     if (FAILED(D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0u, NULL, 0u,
                                              D3D11_SDK_VERSION, &scd, &gpu->swap, &gpu->dev, &fl,
                                              &gpu->ctx))) {
-        sol_gpu_destroy(gpu);
+        sol__d3d11_destroy(&gpu->base);
         FreeLibrary(d3dcomp);
         return NULL;
     }
 
-    /* Query GPU adapter name cleanly */
     snprintf(gpu->adapter_name, sizeof(gpu->adapter_name), "D3D11 Hardware");
     {
         IDXGIDevice *dxdev = NULL;
@@ -525,7 +537,7 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
     }
 
     if (!sol__gpu_create_targets(gpu, surf->width, surf->height)) {
-        sol_gpu_destroy(gpu);
+        sol__d3d11_destroy(&gpu->base);
         FreeLibrary(d3dcomp);
         return NULL;
     }
@@ -536,7 +548,7 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
             fprintf(stderr, "[D3D11 VS] %s\n", (const char *)ID3D10Blob_GetBufferPointer(err_blob));
             ID3D10Blob_Release(err_blob);
         }
-        sol_gpu_destroy(gpu);
+        sol__d3d11_destroy(&gpu->base);
         FreeLibrary(d3dcomp);
         return NULL;
     }
@@ -547,7 +559,7 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
             ID3D10Blob_Release(err_blob);
         }
         ID3D10Blob_Release(vs_blob);
-        sol_gpu_destroy(gpu);
+        sol__d3d11_destroy(&gpu->base);
         FreeLibrary(d3dcomp);
         return NULL;
     }
@@ -560,7 +572,7 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
         }
         ID3D10Blob_Release(vs_blob);
         ID3D10Blob_Release(ps_blob);
-        sol_gpu_destroy(gpu);
+        sol__d3d11_destroy(&gpu->base);
         FreeLibrary(d3dcomp);
         return NULL;
     }
@@ -650,10 +662,11 @@ sol_gpu_t *sol_gpu_create(sol_window_t *win) {
         gpu->dummy_srv = sol__gpu_acquire_tex(gpu, &white_px, 1, 1, 1, false, 1u);
     }
 
-    return gpu;
+    return &gpu->base;
 }
 
-void sol_gpu_destroy(sol_gpu_t *gpu) {
+static void sol__d3d11_destroy(sol_gpu_t *base) {
+    sol_gpu_d3d11_t *gpu = (sol_gpu_d3d11_t *)base;
     size_t i;
     if (gpu == NULL) {
         return;
@@ -710,7 +723,8 @@ void sol_gpu_destroy(sol_gpu_t *gpu) {
     free(gpu);
 }
 
-const char *sol_gpu_adapter_name(const sol_gpu_t *gpu) {
+static const char *sol__d3d11_adapter_name(const sol_gpu_t *base) {
+    const sol_gpu_d3d11_t *gpu = (const sol_gpu_d3d11_t *)base;
     return (gpu != NULL) ? gpu->adapter_name : "None";
 }
 
@@ -729,7 +743,7 @@ typedef struct sol__gpu_batch {
     bool linear;
 } sol__gpu_batch_t;
 
-static void sol__gpu_set_scissor(sol_gpu_t *gpu, sol_rect_t clip) {
+static void sol__gpu_set_scissor(sol_gpu_d3d11_t *gpu, sol_rect_t clip) {
     D3D11_RECT sr;
     sol_rect_t r = sol_rect_intersect(SOL_RECT(0, 0, gpu->w, gpu->h), clip);
     sr.left = (LONG)r.x;
@@ -739,7 +753,9 @@ static void sol__gpu_set_scissor(sol_gpu_t *gpu, sol_rect_t clip) {
     ID3D11DeviceContext_RSSetScissorRects(gpu->ctx, 1u, &sr);
 }
 
-bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int32_t height) {
+static bool sol__d3d11_exec(sol_gpu_t *base, const sol_cmd_list_t *cmds, int32_t width,
+                            int32_t height) {
+    sol_gpu_d3d11_t *gpu = (sol_gpu_d3d11_t *)base;
     sol__gpu_batch_t batches[2048];
     size_t n_batches = 0u;
     size_t n_inst = 0u;
@@ -763,7 +779,6 @@ bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int
 
     active_clip = SOL_RECT(0, 0, gpu->w, gpu->h);
 
-    /* Phase 1: Translate sol_cmd_list_t into contiguous GPU instance array + batches */
     for (i = 0u; i < cmds->count && n_inst < SOL__GPU_MAX_INST && n_batches < 2048u; ++i) {
         const sol_cmd_t *c = &cmds->cmds[i];
         sol_gpu_inst_t inst;
@@ -805,15 +820,6 @@ bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int
             inst.col0 = c->color;
         } else if (c->kind == SOL_CMD_ROUNDED_RECT) {
             inst.kind = 1u;
-            inst.x = (float)c->rect.x - 1.0f;
-            inst.y = (float)c->rect.y - 1.0f;
-            inst.w = (float)c->rect.w + 2.0f;
-            inst.h = (float)c->rect.h + 2.0f;
-            inst.bx = (float)c->rect.x;
-            inst.by = (float)c->rect.y;
-            inst.bw = (float)c->rect.w;
-            inst.bh = (float)c->rect.h;
-            /* Note: ps_main kind=1 reads i.rect for rounded rect, keep exact bounds */
             inst.x = (float)c->rect.x;
             inst.y = (float)c->rect.y;
             inst.w = (float)c->rect.w;
@@ -971,7 +977,6 @@ bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int
         n_inst++;
     }
 
-    /* Phase 2: Upload Instance Buffer + Constant Buffer in one single Map */
     if (n_inst > 0u) {
         D3D11_MAPPED_SUBRESOURCE ms;
         if (SUCCEEDED(ID3D11DeviceContext_Map(gpu->ctx, (ID3D11Resource *)gpu->inst_vb, 0u,
@@ -994,7 +999,6 @@ bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int
         }
     }
 
-    /* Phase 3: Bind Pipeline State & Execute Batches */
     {
         D3D11_VIEWPORT vp;
         UINT stride = sizeof(sol_gpu_inst_t);
@@ -1042,7 +1046,6 @@ bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int
         } else if (b->op == SOL__OP_BLUR) {
             ID3D11ShaderResourceView *null_srv = NULL;
             if (b->rect.w > 1 && b->rect.h > 1) {
-                /* 1. Copy backbuffer snapshot & run Horizontal Blur into blur_tex_b */
                 ID3D11DeviceContext_CopyResource(gpu->ctx, (ID3D11Resource *)gpu->blur_tex_a,
                                                  (ID3D11Resource *)gpu->backbuf_tex);
                 sol__gpu_set_scissor(gpu, b->rect);
@@ -1052,7 +1055,6 @@ bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int
                 ID3D11DeviceContext_PSSetSamplers(gpu->ctx, 0u, 1u, &gpu->samp_linear);
                 ID3D11DeviceContext_DrawInstanced(gpu->ctx, 6u, 1u, 0u, b->start_inst);
 
-                /* 2. Run Vertical Blur + Rounded SDF Mask back onto main RenderTarget */
                 ID3D11DeviceContext_PSSetShaderResources(gpu->ctx, 0u, 1u, &null_srv);
                 ID3D11DeviceContext_OMSetRenderTargets(gpu->ctx, 1u, &gpu->rtv, NULL);
                 ID3D11DeviceContext_PSSetShader(gpu->ctx, gpu->ps_uber, NULL, 0u);
@@ -1067,7 +1069,8 @@ bool sol_gpu_exec(sol_gpu_t *gpu, const sol_cmd_list_t *cmds, int32_t width, int
     return true;
 }
 
-void sol_gpu_present(sol_gpu_t *gpu, bool vsync) {
+static void sol__d3d11_present(sol_gpu_t *base, bool vsync) {
+    sol_gpu_d3d11_t *gpu = (sol_gpu_d3d11_t *)base;
     if (gpu != NULL && gpu->swap != NULL) {
         IDXGISwapChain_Present(gpu->swap, vsync ? 1u : 0u, 0u);
     }

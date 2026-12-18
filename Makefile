@@ -475,12 +475,19 @@ endif
 .PHONY: build-visual-bench-gpu visual-bench-gpu
 
 ifneq ($(strip $(GPU_SRCS)),)
-$(VISUAL_BENCH_GPU_BIN): $(STATIC_LIB) $(EX_DIR)/visual_bench.c $(GPU_SRCS) $(GPU_HDRS) $(GPU_DIR)/sol_gpu.h $(BACKEND_DIR)/sol_backend.h
+$(VISUAL_BENCH_GPU_BIN): $(STATIC_LIB) $(EX_DIR)/visual_bench.c $(BACKEND_SRC) \
+		$(BACKEND_DIR)/gpu/sol_gpu.c $(BACKEND_DIR)/gpu/sol_gpu_d3d11.c $(BACKEND_DIR)/gpu/sol_gpu_wgl.c
+ifeq ($(IS_WINDOWS),1)
 	$(Q)$(call MKDIR_P,$(BIN_DIR))
 	$(call LOG,CC-GPU,visual_bench_gpu)
 	$(Q)$(CC) $(CPPFLAGS) -I$(BACKEND_DIR) $(CFLAGS) -DSOL_USE_GPU \
-		$(EX_DIR)/visual_bench.c $(GPU_SRCS) $(STATIC_LIB) \
-		$(LDFLAGS) $(LDLIBS) $(GPU_LIBS) -o $@
+		$(EX_DIR)/visual_bench.c $(BACKEND_SRC) $(BACKEND_DIR)/gpu/sol_gpu.c \
+		$(BACKEND_DIR)/gpu/sol_gpu_d3d11.c $(BACKEND_DIR)/gpu/sol_gpu_wgl.c \
+		$(STATIC_LIB) $(LDFLAGS) $(LDLIBS) $(BACKEND_LIBS) -ld3d11 -ldxgi -lopengl32 \
+		-o $(VISUAL_BENCH_GPU_BIN)
+else
+	$(call LOG,INFO,visual-bench-gpu currently targets Windows.)
+endif
 
 build-visual-bench-gpu: $(VISUAL_BENCH_GPU_BIN)
 

@@ -13,6 +13,8 @@
 #define VB_WARMUP_MS 400u
 #define VB_MEASURE_MS 2000u
 
+typedef enum vb_render_mode { VB_MODE_CPU = 0, VB_MODE_D3D11 = 1, VB_MODE_GL = 2 } vb_render_mode_t;
+
 typedef struct vb_scene_stat {
     uint32_t frames;
     double total_ms;
@@ -45,10 +47,10 @@ typedef struct vb_app {
 
     vb_scene_stat_t stats[VB_SCENE_COUNT];
 
+    vb_render_mode_t mode;
 #ifdef SOL_USE_GPU
     sol_gpu_t *gpu;
     sol_cmd_list_t cmds;
-    bool use_gpu;
 #endif
 } vb_app_t;
 
@@ -67,6 +69,40 @@ static int32_t vb_max_i32(int32_t a, int32_t b) {
 
 static int32_t vb_min_i32(int32_t a, int32_t b) {
     return (a < b) ? a : b;
+}
+
+static const char *vb_mode_short_name(const vb_app_t *app) {
+#ifdef SOL_USE_GPU
+    if (app->gpu != NULL) {
+        if (app->mode == VB_MODE_D3D11) {
+            return "GPU D3D11";
+        }
+        if (app->mode == VB_MODE_GL) {
+            return "GPU OpenGL 3.3";
+        }
+    }
+#else
+    (void)app;
+#endif
+    return "CPU";
+}
+
+static const char *vb_backend_label(const vb_app_t *app) {
+#ifdef SOL_USE_GPU
+    if (app->gpu != NULL && (app->mode == VB_MODE_D3D11 || app->mode == VB_MODE_GL)) {
+        return sol_gpu_adapter_name(app->gpu);
+    }
+#else
+    (void)app;
+#endif
+    return sol_simd_backend_name();
+}
+
+static void vb_update_window_title(sol_window_t *win, const vb_app_t *app) {
+    char title[256];
+    snprintf(title, sizeof(title), "SolsticeSFG Visual Benchmark [%s] - %.190s",
+             vb_mode_short_name(app), vb_backend_label(app));
+    sol_window_set_title(win, title);
 }
 
 static void vb_init_fallback_font(uint8_t table[64 * 8], sol_font_t *out_font) {
@@ -123,17 +159,6 @@ static void vb_start_suite(vb_app_t *app) {
     for (i = 0; i < VB_SCENE_COUNT; ++i) {
         memset(&app->stats[i], 0, sizeof(app->stats[i]));
     }
-}
-
-static const char *vb_backend_label(const vb_app_t *app) {
-#ifdef SOL_USE_GPU
-    if (app->use_gpu && app->gpu != NULL) {
-        return sol_gpu_adapter_name(app->gpu);
-    }
-#else
-    (void)app;
-#endif
-    return sol_simd_backend_name();
 }
 
 /* ============================================================================
@@ -402,8 +427,8 @@ static void vb_print_summary_console(const vb_app_t *app) {
     double fps_sum = 0.0;
     printf("\n====================================================================\n");
     printf(" SolsticeSFG Live Visual Benchmark Summary (%dx%d)\n", app->last_w, app->last_h);
-    printf(" Backend: %s | Threads: %d (%s)\n", vb_backend_label(app), sol_mt_thread_count(),
-           (sol_mt_thread_count() > 1) ? "MT" : "1T");
+    printf(" Mode: %s  |  Device: %s  |  Threads: %d (%s)\n", vb_mode_short_name(app),
+           vb_backend_label(app), sol_mt_thread_count(), (sol_mt_thread_count() > 1) ? "MT" : "1T");
     printf("====================================================================\n");
     for (i = 0; i < VB_SCENE_COUNT; ++i) {
         const vb_scene_stat_t *st = &app->stats[i];
@@ -422,7 +447,7 @@ static void vb_emit_summary(sol_surface_t *surf, sol_cmd_list_t *cmds, vb_app_t 
     int32_t ch = vb_min_i32(430, h - 32);
     sol_rect_t card = SOL_RECT((w - cw) / 2, (h - ch) / 2, cw, ch);
     sol_text_style_t st;
-    char line[160];
+    char line[220];
     double fps_sum = 0.0;
     int i;
 
@@ -441,19 +466,19 @@ static void vb_emit_summary(sol_surface_t *surf, sol_cmd_list_t *cmds, vb_app_t 
         sol_draw_rounded_rect_aa(surf, card, 14, 1, SOL_ARGB(140, 140, 180, 255));
     }
 
+    snprintf(line, sizeof(line), "SolsticeSFG Visual Benchmark Summary [%s]",
+             vb_mode_short_name(app));
     st = sol_text_style_default(SOL_COLOR_WHITE);
     st.px_height = 22;
     st.flags = SOL_TEXT_BOLD;
     if (cmds != NULL) {
         sol_text_record_box(cmds, &app->font, SOL_RECT(card.x + 24, card.y + 20, card.w - 48, 28),
-                            "SolsticeSFG Visual Benchmark Summary (GPU)", (size_t)-1, &st,
-                            SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
+                            line, (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
     } else {
-        sol_text_draw(surf, &app->font, card.x + 24, card.y + 20,
-                      "SolsticeSFG Visual Benchmark Summary (CPU)", (size_t)-1, &st);
+        sol_text_draw(surf, &app->font, card.x + 24, card.y + 20, line, (size_t)-1, &st);
     }
 
-    snprintf(line, sizeof(line), "Resolution: %dx%d  |  Active: %s  |  Threads: %d", w, h,
+    snprintf(line, sizeof(line), "Resolution: %dx%d  |  Device: %.120s  |  Threads: %d", w, h,
              vb_backend_label(app), sol_mt_thread_count());
     st = sol_text_style_default(SOL_RGB(165, 205, 255));
     st.px_height = 14;
@@ -520,26 +545,27 @@ static void vb_emit_summary(sol_surface_t *surf, sol_cmd_list_t *cmds, vb_app_t 
                             line, (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
         st = sol_text_style_default(SOL_RGB(160, 170, 200));
         st.px_height = 13;
-        sol_text_record_box(cmds, &app->font, SOL_RECT(card.x + 24, card.y + 390, card.w - 48, 20),
-                            "[G] Toggle GPU/CPU  [R] Re-run  [1-6] Scene  [M] MT  [V] SIMD  [ESC] "
-                            "Quit",
-                            (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
+        sol_text_record_box(
+            cmds, &app->font, SOL_RECT(card.x + 24, card.y + 390, card.w - 48, 20),
+            "[G] D3D11/GL/CPU  [F11] Fullscreen  [R] Re-run  [1-6] Scene  [M] MT  [V] SIMD",
+            (size_t)-1, &st, SOL_ALIGN_LEFT, SOL_VALIGN_TOP, SOL_WRAP_NONE);
     } else {
         sol_draw_hline(surf, card.x + 24, card.y + 342, card.w - 48, SOL_ARGB(80, 255, 255, 255));
         sol_text_draw(surf, &app->font, card.x + 24, card.y + 356, line, (size_t)-1, &st);
         st = sol_text_style_default(SOL_RGB(160, 170, 200));
         st.px_height = 13;
-        sol_text_draw(surf, &app->font, card.x + 24, card.y + 390,
-                      "[G] Toggle GPU/CPU  [R] Re-run  [1-6] Scene  [M] MT  [V] SIMD  [ESC] Quit",
-                      (size_t)-1, &st);
+        sol_text_draw(
+            surf, &app->font, card.x + 24, card.y + 390,
+            "[G] D3D11/GL/CPU  [F11] Fullscreen  [R] Re-run  [1-6] Scene  [M] MT  [V] SIMD",
+            (size_t)-1, &st);
     }
 }
 
 static void vb_emit_hud(sol_surface_t *surf, sol_cmd_list_t *cmds, vb_app_t *app, int32_t w,
                         int32_t h, uint64_t elapsed_ms) {
-    sol_rect_t hud = SOL_RECT(w - 436, 16, 420, 236);
+    sol_rect_t hud = SOL_RECT(w - 456, 16, 440, 236);
     sol_text_style_t st;
-    char line[160];
+    char line[220];
     int i;
     sol_color_t fps_col = (app->cur_fps >= 60.0) ? SOL_RGB(95, 245, 150)
                                                  : ((app->cur_fps >= 30.0) ? SOL_RGB(255, 210, 80)
@@ -580,8 +606,8 @@ static void vb_emit_hud(sol_surface_t *surf, sol_cmd_list_t *cmds, vb_app_t *app
         sol_text_draw(surf, &app->font, hud.x + 14, hud.y + 36, line, (size_t)-1, &st);
     }
 
-    snprintf(line, sizeof(line), "[G] %s | [M] %dT | [V] %s", vb_backend_label(app),
-             sol_mt_thread_count(), sol_simd_is_enabled() ? "SIMD" : "Scalar");
+    snprintf(line, sizeof(line), "[G] %s | %.40s | [M] %dT", vb_mode_short_name(app),
+             vb_backend_label(app), sol_mt_thread_count());
     st = sol_text_style_default(SOL_RGB(180, 215, 255));
     st.px_height = 13;
     if (cmds != NULL) {
@@ -597,11 +623,11 @@ static void vb_emit_hud(sol_surface_t *surf, sol_cmd_list_t *cmds, vb_app_t *app
         if (pct > 100) {
             pct = 100;
         }
-        snprintf(line, sizeof(line), "AUTO PASS: Scene %d/%d (%d%%) | %dx%d", (int)(app->scene + 1),
-                 VB_SCENE_COUNT, (int)pct, w, h);
+        snprintf(line, sizeof(line), "AUTO %d/%d (%d%%) | %dx%d | [F11] Fullscreen",
+                 (int)(app->scene + 1), VB_SCENE_COUNT, (int)pct, w, h);
         st = sol_text_style_default(SOL_RGB(255, 210, 95));
     } else {
-        snprintf(line, sizeof(line), "%dx%d | [R] Run Suite | [1-6] Scene | [G/M/V]", w, h);
+        snprintf(line, sizeof(line), "%dx%d | [F11] Fullscreen | [R] Re-run | [1-6]", w, h);
         st = sol_text_style_default(SOL_RGB(160, 170, 200));
     }
     st.px_height = 13;
@@ -705,7 +731,7 @@ static void vb_render_frame(sol_window_t *win, vb_app_t *app) {
     }
 
 #ifdef SOL_USE_GPU
-    if (app->use_gpu && app->gpu != NULL) {
+    if (app->mode != VB_MODE_CPU && app->gpu != NULL) {
         sol_cmd_list_reset(&app->cmds);
         if (app->scene >= VB_SCENE_COUNT) {
             vb_emit_summary(NULL, &app->cmds, app, w, h);
@@ -740,13 +766,14 @@ static void vb_render_frame(sol_window_t *win, vb_app_t *app) {
             }
         } else {
             fprintf(stderr, "[GPU] Frame execution failed, falling back to CPU.\n");
-            app->use_gpu = false;
+            app->mode = VB_MODE_CPU;
+            vb_update_window_title(win, app);
             if (app->suite_running) {
                 vb_start_suite(app);
             }
         }
     }
-    if (!app->use_gpu)
+    if (app->mode == VB_MODE_CPU)
 #endif
     {
         if (app->scene >= VB_SCENE_COUNT) {
@@ -823,8 +850,72 @@ static void vb_paint_cb(sol_window_t *win, void *user_data) {
     vb_render_frame(win, (vb_app_t *)user_data);
 }
 
+#ifdef SOL_USE_GPU
+static bool vb_recreate_for_mode(sol_window_t **win_ptr, vb_app_t *app, vb_render_mode_t new_mode) {
+    sol_window_t *old_win = *win_ptr;
+    bool was_fs = false;
+    int32_t ww = 1280;
+    int32_t wh = 720;
+    sol_window_t *new_win;
+
+    if (old_win != NULL) {
+        was_fs = sol_window_is_fullscreen(old_win);
+        if (!was_fs) {
+            sol_window_get_size(old_win, &ww, &wh);
+            if (ww < 320) {
+                ww = 1280;
+            }
+            if (wh < 240) {
+                wh = 720;
+            }
+        }
+        sol_window_set_paint_cb(old_win, NULL, NULL);
+    }
+
+    if (app->gpu != NULL) {
+        sol_gpu_destroy(app->gpu);
+        app->gpu = NULL;
+    }
+    if (old_win != NULL) {
+        sol_window_destroy(old_win);
+        *win_ptr = NULL;
+    }
+
+    new_win = sol_window_create("SolsticeSFG Visual Benchmark", ww, wh);
+    if (new_win == NULL) {
+        return false;
+    }
+    *win_ptr = new_win;
+    app->mode = new_mode;
+
+    if (new_mode == VB_MODE_D3D11 || new_mode == VB_MODE_GL) {
+        sol_gpu_api_t api = (new_mode == VB_MODE_D3D11) ? SOL_GPU_D3D11 : SOL_GPU_OPENGL;
+        app->gpu = sol_gpu_create_api(new_win, api);
+        if (app->gpu == NULL) {
+            fprintf(stderr, "[GPU] Failed to init %s, falling back to CPU.\n",
+                    (new_mode == VB_MODE_D3D11) ? "D3D11" : "OpenGL 3.3");
+            app->mode = VB_MODE_CPU;
+        }
+    }
+
+    if (was_fs) {
+        sol_window_set_fullscreen(new_win, true);
+    }
+    sol_window_set_paint_cb(new_win, vb_paint_cb, app);
+    vb_update_window_title(new_win, app);
+    printf("[Mode] Switched to %s (%s)\n", vb_mode_short_name(app), vb_backend_label(app));
+
+    memset(app->frame_ms_hist, 0, sizeof(app->frame_ms_hist));
+    app->hist_pos = 0;
+    app->last_w = 0;
+    app->last_h = 0;
+    vb_start_suite(app);
+    return true;
+}
+#endif
+
 int main(void) {
-    sol_window_t *win;
+    sol_window_t *win = NULL;
     static vb_app_t app;
     sol_event_t ev;
     bool running = true;
@@ -833,39 +924,54 @@ int main(void) {
     app.start_ms = sol_time_ms();
     app.cur_ms = 16.0;
     app.cur_fps = 60.0;
+    app.mode = VB_MODE_CPU;
 
     sol_mt_init(0);
     vb_init_assets(&app);
 
-    win = sol_window_create("SolsticeSFG Live Visual Benchmark (v1.0.0)", 1280, 720);
+#ifdef SOL_USE_GPU
+    sol_cmd_list_init(&app.cmds, 256u);
+    if (!vb_recreate_for_mode(&win, &app, VB_MODE_D3D11)) {
+        fprintf(stderr, "Failed to create benchmark window\n");
+        sol_cmd_list_destroy(&app.cmds);
+        sol_font_destroy(&app.font);
+        sol_mt_shutdown();
+        return 1;
+    }
+#else
+    win = sol_window_create("SolsticeSFG Visual Benchmark", 1280, 720);
     if (win == NULL) {
         fprintf(stderr, "Failed to create benchmark window\n");
         sol_font_destroy(&app.font);
         sol_mt_shutdown();
         return 1;
     }
-
-#ifdef SOL_USE_GPU
-    sol_cmd_list_init(&app.cmds, 256u);
-    app.gpu = sol_gpu_create(win);
-    if (app.gpu != NULL) {
-        app.use_gpu = true;
-        printf("[GPU] Initialized: %s\n", sol_gpu_adapter_name(app.gpu));
-    } else {
-        printf("[GPU] Initialization failed, falling back to CPU.\n");
-    }
+    sol_window_set_paint_cb(win, vb_paint_cb, &app);
+    vb_update_window_title(win, &app);
+    vb_start_suite(&app);
 #endif
 
-    sol_window_set_paint_cb(win, vb_paint_cb, &app);
-    vb_start_suite(&app);
-
     while (running) {
+        int32_t pending_mode = -1;
+
         while (sol_window_poll_event(win, &ev)) {
             if (ev.type == SOL_EVENT_QUIT) {
                 running = false;
             } else if (ev.type == SOL_EVENT_KEY_DOWN) {
                 if (ev.key == SOL_KEY_ESCAPE) {
-                    running = false;
+                    if (sol_window_is_fullscreen(win)) {
+                        sol_window_set_fullscreen(win, false);
+                    } else {
+                        running = false;
+                    }
+                } else if (ev.key == SOL_KEY_F11) {
+                    bool next_fs = !sol_window_is_fullscreen(win);
+                    sol_window_set_fullscreen(win, next_fs);
+                    app.last_w = 0;
+                    app.last_h = 0;
+                    if (app.suite_running) {
+                        vb_start_suite(&app);
+                    }
                 } else if (ev.key == SOL_KEY_R) {
                     vb_start_suite(&app);
                 } else if (ev.key >= SOL_KEY_1 && ev.key <= SOL_KEY_6) {
@@ -887,15 +993,31 @@ int main(void) {
                     }
                 }
 #ifdef SOL_USE_GPU
-                else if (ev.key == SOL_KEY_G && app.gpu != NULL) {
-                    app.use_gpu = !app.use_gpu;
-                    if (app.suite_running) {
-                        vb_start_suite(&app);
+                else if (ev.key == SOL_KEY_G) {
+                    if (app.mode == VB_MODE_D3D11) {
+                        pending_mode = VB_MODE_GL;
+                    } else if (app.mode == VB_MODE_GL) {
+                        pending_mode = VB_MODE_CPU;
+                    } else {
+                        pending_mode = VB_MODE_D3D11;
                     }
+                    break;
                 }
 #endif
             }
         }
+
+#ifdef SOL_USE_GPU
+        if (pending_mode >= 0) {
+            if (!vb_recreate_for_mode(&win, &app, (vb_render_mode_t)pending_mode)) {
+                running = false;
+                break;
+            }
+            continue;
+        }
+#else
+        (void)pending_mode;
+#endif
 
         vb_render_frame(win, &app);
         sol_sleep_ms(0u);

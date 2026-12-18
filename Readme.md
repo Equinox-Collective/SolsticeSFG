@@ -126,19 +126,30 @@ Define these before including `solsticesfg.h` (or pass via `-D`):
 
 ## Benchmarks
 
-Single-threaded results from `make bench` on AMD Ryzen 5 3600 (1920x1080, Windows MinGW GCC `-O3`, SSE2 backend):
+Live visual benchmark (`examples/visual_bench.c`, `make MODE=release visual-bench-gpu`) measured in borderless fullscreen `1920x1080` on Windows (MinGW-w64 GCC `-O3`, AMD Ryzen 5 3600, NVIDIA GeForce RTX 3050). Frame times include full presentation (`BitBlt`, `SwapBuffers`, or `IDXGISwapChain::Present`).
 
-| Operation | Time | Throughput |
-| --- | --- | --- |
-| 1080p Solid Fill (`sol_clear`) | `0.20 - 0.27 ms` | `7675 - 10545 MPix/s` |
-| 1080p Alpha Blend (`a=180`) | `0.83 - 0.91 ms` | `2269 - 2492 MPix/s` |
-| 1080p Blit (`SRC_OVER`) | `2.24 - 2.27 ms` | `915 - 927 MPix/s` |
-| 1080p Swizzle (`ARGB -> BGRA`) | `1.27 - 1.31 ms` | `1582 - 1631 MPix/s` |
-| 1080p 4-Corner Gradient | `1.59 - 1.70 ms` | `1218 - 1307 MPix/s` |
-| 1080p Radial Gradient (`linear_gamma`) | `10.25 ms` | `202 MPix/s` |
-| 64x AA Rounded Cards (`200x100`) | `2.07 ms` | `617 MPix/s` |
-| StackBlur (`480x360`, `r=12`) | `2.81 ms` | `61 MPix/s` |
-| Full 1080p DE Frame Compositing | `8.05 ms` | `124.2 FPS` (`257.5 MPix/s`) |
+### Fullscreen 1920x1080 Summary (FPS / ms)
+
+| Scene | CPU 1T (SSE2) | CPU 12T (SSE2) | GPU OpenGL 3.3 | GPU Direct3D 11 |
+| --- | --- | --- | --- | --- |
+| 1: DE Frame (Grad4 + Shadows + Blur) | 73.9 FPS (13.53 ms) | 191.9 FPS (5.21 ms) | 2204.3 FPS (0.45 ms) | 3132.7 FPS (0.32 ms) |
+| 2: 48x AA Cards + Shadows | 67.1 FPS (14.91 ms) | 67.8 FPS (14.75 ms) | 2326.3 FPS (0.43 ms) | 4184.3 FPS (0.24 ms) |
+| 3: Linear Gamma + Radial Glow | 49.5 FPS (20.20 ms) | 190.8 FPS (5.24 ms) | 2535.4 FPS (0.39 ms) | 4297.3 FPS (0.23 ms) |
+| 4: 4x StackBlur Frosted Glass | 27.5 FPS (36.34 ms) | 97.6 FPS (10.25 ms) | 1500.0 FPS (0.67 ms) | 1754.5 FPS (0.57 ms) |
+| 5: 24x Bilinear Sprites | 113.3 FPS (8.83 ms) | 112.9 FPS (8.86 ms) | 2601.1 FPS (0.38 ms) | 4247.0 FPS (0.24 ms) |
+| 6: 16x Fullscreen Alpha Overdraw | 83.4 FPS (11.99 ms) | 84.9 FPS (11.78 ms) | 1281.7 FPS (0.78 ms) | 1942.3 FPS (0.51 ms) |
+| **Overall Average** | **69.1 FPS** | **124.3 FPS** | **2074.8 FPS** | **3259.7 FPS** |
+
+### Peak Throughput (1920x1080)
+
+- **CPU 12T (SSE2):** `398 MPix/s` (DE Frame), `396 MPix/s` (Radial Glow), `202 MPix/s` (4x StackBlur).
+- **GPU OpenGL 3.3 (WGL):** `5394 MPix/s` (Sprites), `5257 MPix/s` (Radial Glow), `4571 MPix/s` (DE Frame).
+- **GPU Direct3D 11:** `8911 MPix/s` (Radial Glow), `8807 MPix/s` (Sprites), `8677 MPix/s` (48x AA Cards + Shadows), `6496 MPix/s` (DE Frame).
+
+Notes:
+- CPU scene 3 uses `sol_fill_rect_gradient_linear` and `sol_fill_rect_gradient_radial` with `linear_gamma = true`; GPU mode uses `SOL_CMD_GRADIENT_4` plus two layered analytic `SOL_CMD_BOX_SHADOW` glow passes.
+- CPU scene 5 uses `sol_blit_scaled` with premultiplied bilinear filtering; GPU mode samples hardware bilinear `BGRA8` textures.
+- On MinGW-w64 GCC without `-mavx2`, the CPU path uses SSE2 (128-bit) to avoid GCC Windows x64 stack-alignment issues with `target("avx2")`.
 
 ## Building, Testing & Tooling
 
