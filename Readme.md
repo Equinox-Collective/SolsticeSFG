@@ -88,6 +88,33 @@ Optional windowing, input, clipboard, and presentation drivers share a single in
 | macOS | `backends/macos/sol_backend_cocoa.m` | Cocoa + Metal (`CAMetalLayer` / `MTLTexture`) with `CGImage` fallback, Retina DPI, drag-and-drop | `-framework Cocoa -framework Metal -framework QuartzCore` |
 | Bare-Metal / Freestanding | `backends/sol_backend_fb_raw.c` | Attaches to Limine/UEFI GOP/VESA linear framebuffers, SPSC event ringbuffer, zero libc | none |
 
+### OpenGL GPU Rendering
+
+Linux/X11 can execute `sol_cmd_list_t` on desktop OpenGL 3.3 or newer through GLX.
+The optional backend accelerates 2D primitives, gradients, shadows, rounded blur,
+image blits, and glyph masks. It uses shader-based antialiasing and blur, so results
+can differ from the software rasterizer. The core and single-header builds retain
+their existing dependency requirements.
+
+Install the X11, Xext, and OpenGL development packages, then run the visual
+benchmark from an X11 or XWayland session with GLX support:
+
+```sh
+make MODE=release visual-bench-gpu
+make test-opengl  # optional headless test with EGL and Mesa software rendering
+```
+
+Press **G** to switch between OpenGL and software rendering. If GLX initialization
+fails, the benchmark starts in software mode. On Windows the same benchmark target
+uses Direct3D 11.
+
+To embed the X11 GPU backend, compile `sol_backend_x11.c`, `sol_gpu_glx.c`, and
+`sol_gpu_gl.c` alongside the core library and link with `-lX11 -lXext -lGL`.
+Create the window normally, call `sol_gpu_create(win)` from `backends/gpu/sol_gpu.h`,
+then use `sol_gpu_exec(gpu, &commands, width, height)` followed by
+`sol_gpu_present(gpu, vsync)` on success. Use the window thread for these calls and
+destroy the GPU executor before destroying its window.
+
 ## Compile-Time Configuration
 
 Define these before including `solsticesfg.h` (or pass via `-D`):

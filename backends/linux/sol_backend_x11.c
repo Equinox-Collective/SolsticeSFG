@@ -29,7 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../sol_backend.h"
+#include "sol_backend_x11.h"
 
 #define SOL__X11_EV_CAP 256
 #define SOL__X11_CLIP_CAP 4096
@@ -808,6 +808,15 @@ bool sol_window_poll_event(sol_window_t *win, sol_event_t *out_ev) {
     *out_ev = win->queue[win->q_head];
     win->q_head = (win->q_head + 1u) % SOL__X11_EV_CAP;
     return true;
+}
+
+bool sol_x11_get_window(const sol_window_t *win, Display **display, Window *window) {
+    if (win == NULL || display == NULL || window == NULL) {
+        return false;
+    }
+    *display = win->dpy;
+    *window = win->window;
+    return *display != NULL && *window != None;
 }
 
 sol_surface_t *sol_window_surface(sol_window_t *win) {
